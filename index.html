@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261230j';
+  var BUILD = '20261231a';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -15002,7 +15002,7 @@ const Music = (function(){
       if (!AC) return false;
       actx = new AC();
       setAmbientSession();
-      sfxBus = actx.createGain(); sfxBus.gain.value = .52; sfxBus.connect(actx.destination);
+      sfxBus = actx.createGain(); sfxBus.gain.value = .32; sfxBus.connect(actx.destination);
       musicBus = actx.createGain(); musicBus.gain.value = MUSIC_VOL;
       musicFilter = actx.createBiquadFilter();
       musicFilter.type = 'lowpass'; musicFilter.frequency.value = 3400; musicFilter.Q.value = 0.35;
@@ -15046,7 +15046,7 @@ const Music = (function(){
     if (!started) return;
     start();
   }
-  const SFX_DUR = {tap:.12, feed:.46, play:.42, wash:.82, sleep:.9, work:.42, reward:.62, bad:.34};
+  const SFX_DUR = {tap:.08, feed:.46, play:.42, wash:.82, sleep:.9, work:.42, reward:.62, bad:.34};
   let noiseSeed = 20260101;
   function nrand(){ noiseSeed = (noiseSeed * 1664525 + 1013904223) >>> 0; return noiseSeed / 2147483648 - 1; }
   function sfxBuffer(kind){
@@ -15112,8 +15112,7 @@ const Music = (function(){
       tone(0, .13, 330, 300, .17, 'tri', 5);
       tone(.12, .18, 247, 208, .15, 'tri', 4);
     } else {
-      tone(0, .09, 980, 1420, .30, 'sine', 7);
-      tone(0, .045, 1960, 2200, .10, 'sine', 12);
+      tone(0, .07, 620, 660, .17, 'sine', 10);
     }
     // 统一峰值到 0.30，并给末尾补 8ms 淡出，减少短音截断产生的“啪”。
     let peak = 0;
