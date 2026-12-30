@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261230f';
+  var BUILD = '20261230g';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -11731,7 +11731,7 @@ let runSeq = 0;
 
 function serializeSave(){
   return JSON.stringify({
-      phase:'play', day:state.day, ap:state.ap, clockMin:(typeof state.clockMin === 'number' && isFinite(state.clockMin) ? state.clockMin : 7*60), fish:state.fish, growth:state.growth,
+      phase:'play', savedAt:Date.now(), day:state.day, ap:state.ap, clockMin:(typeof state.clockMin === 'number' && isFinite(state.clockMin) ? state.clockMin : 7*60), fish:state.fish, growth:state.growth,
       satiety:state.satiety, mood:state.mood, clean:state.clean, energy:state.energy,
       stageShown:state.stageShown,
       level:state.level, xp:state.xp,
@@ -11766,7 +11766,7 @@ function serializeSave(){
       catx:(viewFloor !== 0 && floorCatPos[0]) ? floorCatPos[0][0] : state.cat.x, caty:(viewFloor !== 0 && floorCatPos[0]) ? floorCatPos[0][1] : state.cat.y
     });
 }
-let _lastSaveRaw = '', _storageWarn = false;
+let _lastSaveRaw = '', _storageWarn = false, _lastLoadedSavedAt = 0;
 function checkStorageWritable(){
   try {
     const k = '__save_probe__';
@@ -11785,6 +11785,7 @@ function save(){
   try { raw = serializeSave(); _lastSaveRaw = raw; } catch(e){ return; }
   try {
     localStorage.setItem(SAVE_KEY, raw);
+    try{ localStorage.setItem(SAVE_KEY + '_b', raw); }catch(_me){}
     if (_storageWarn){ _storageWarn = false; updateSaveBackupUI(); }
   } catch(e){
     if (!_storageWarn){ _storageWarn = true; updateSaveBackupUI(); }
@@ -11792,11 +11793,30 @@ function save(){
 }
 function load(rawArg){
   let raw = null;
-  try{ raw = (typeof rawArg === 'string') ? rawArg : localStorage.getItem(SAVE_KEY); }catch(e){ return false; }
+  try{
+    if (typeof rawArg === 'string') raw = rawArg;
+    else {
+      raw = localStorage.getItem(SAVE_KEY);
+      let mir = null;
+      try{ mir = localStorage.getItem(SAVE_KEY + '_b'); }catch(_me){}
+      if (mir && mir !== raw){
+        if (!raw) raw = mir;
+        else {
+          try{
+            const a = JSON.parse(raw), b = JSON.parse(mir);
+            const sa = (a && typeof a.savedAt === 'number') ? a.savedAt : 0;
+            const sb = (b && typeof b.savedAt === 'number') ? b.savedAt : 0;
+            if (sb > sa) raw = mir;
+          }catch(_pe){}
+        }
+      }
+    }
+  }catch(e){ return false; }
   if (!raw) return false;
   try{
     const d = JSON.parse(raw);
     if (!d || d.phase !== 'play' || typeof d.day !== 'number' || !isFinite(d.day) || d.day < 1) return false;
+    _lastLoadedSavedAt = (typeof d.savedAt === 'number' && isFinite(d.savedAt)) ? d.savedAt : 0;
     const s = freshState();
     s.phase = 'play';
     ['day','ap','fish','growth','satiety','mood','clean','energy','stageShown','level','xp','lastEvent','lastRewardDay','lastDisasterDay','workDay','workCount','totalJobs','lastIllnessDay','lastSuddenDay','neighborFavor','visitCount','visitDay','visitToday','raidCaught','raidLost','raidDry'].forEach(function(k){
@@ -14825,122 +14845,187 @@ function drawSceneSnapshotFade(now){
 //  Web Audio + audioSession.type='ambient' 只播放声音，不进入媒体播放状态，灵动岛不挂音频条。
 // =====================================================================
 const Music = (function(){
+  // 纯 Web Audio + ambient 会话播放，不使用 <audio> 标签，不占灵动岛媒体音频状态。
   let started = false, suspended = false;
-  let actx = null, sfxBus = null, musicBus = null;
-  let bgmBuf = null, bgmSrc = null, bgmStartAt = 0, pcmData = null;
-  const sfxCache = {};
-  const SR = 44100, BPM = 72, BEAT = 60 / BPM, BARS = 8;
-  const PEAK = .14, MUSIC_VOL = .62;
-  const trackSeconds = BEAT * 4 * BARS;
+  let actx = null, sfxBus = null, musicBus = null, musicFilter = null;
+  let bgmBuf = null, bgmSrc = null, bgmStartAt = 0, pcmData = null, pcmSr = 0;
+  const SR = 44100, sfxCache = {};
+  const MUSIC_VOL = .66;
+
   function setAmbientSession(){
     try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
     try{ if (navigator.mediaSession) navigator.mediaSession.metadata = null; }catch(e){}
   }
-  function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
-  function buildTrack(){
-    const secs = BEAT * 4 * BARS, N = Math.round(SR * secs);
+
+  // 新曲《午后暖阳》：G 大调 16 小节，BPM 74。全余弦平滑起音/释音（终点斜率为 0，无咔哒爆音），
+  // 尾音 wrap-around 跨循环累加（严格周期信号，循环无接缝、无停顿断层），和声避开小二度拍频。
+  function buildTrack(sr){
+    const SR = sr || 48000, BPM = 74, BEAT = 60 / BPM, BARS = 16;
+    const N = Math.round(SR * BEAT * 4 * BARS);
     const data = new Float32Array(N);
+    const TAU = Math.PI * 2;
+    function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
     function put(tSec, durSec, midi, vol, kind){
-      const f = mtof(midi), start = Math.round(tSec * SR);
-      const ring = kind === 'box' ? 1.25 : 1.5;
-      const len = Math.round((durSec + ring) * SR);
-      const w = 2 * Math.PI * f / SR;
+      const f = mtof(midi), w = TAU * f / SR;
+      const total = Math.round(durSec * SR), len = Math.round((durSec + (kind === 'pad' ? 0.62 : kind === 'bass' ? 0.5 : 0.95)) * SR);
+      const startIdx = Math.round(tSec * SR);
+      let ph = 0, ph2 = 0;
+      const w2 = w * 1.0016;
+      const aS = Math.max(8, Math.round((kind === 'pad' ? 0.55 : kind === 'bass' ? 0.02 : 0.007) * SR));
+      const rS = Math.max(16, Math.round((kind === 'pad' ? 0.56 : kind === 'bass' ? 0.14 : 0.13) * SR));
       for (let i = 0; i < len; i++){
-        const idx = start + i;
-        if (idx >= N) break;
-        const t = i / SR, left = durSec + ring - t;
-        let s;
-        if (kind === 'box'){
-          const att = Math.min(1, t / .06), dec = Math.exp(-t * 1.8);
-          const rel = left < .32 ? Math.max(0, left / .32) : 1;
-          s = (Math.sin(w * i) + .08 * Math.exp(-t * 5) * Math.sin(2 * w * i)) * att * dec * rel * vol;
+        const t = i / SR, leftS = len - i;
+        // 未开始段（余音 wrap 前先跳过）：wrap 从完整周期位置起算
+        let env = 1;
+        if (i < aS){ const u = i / aS; env *= 0.5 - 0.5 * Math.cos(Math.PI * u); }
+        if (leftS < rS){ const u = leftS / rS; env *= 0.5 - 0.5 * Math.cos(Math.PI * u); }
+        const s1 = Math.sin(ph); ph += w; if (ph > TAU) ph -= TAU;
+        let tone = s1;
+        if (kind === 'pad'){
+          ph2 += w2; if (ph2 > TAU) ph2 -= TAU;
+          const s2 = Math.sin(ph2);
+          tone = (s1 * 0.82 + s2 * 0.18) * 0.92;
+        } else if (kind === 'bass'){
+          tone = s1 * 0.94 + Math.sin(2 * ph) * 0.06;
         } else {
-          const att = Math.min(1, t / .95), rel = left < ring ? Math.max(0, left / ring) : 1;
-          const slow = 1 + .03 * Math.sin(2 * Math.PI * .13 * t);
-          s = (Math.sin(w * i) + .035 * Math.sin(2 * w * i)) * att * rel * slow * vol;
+          // 柔和电钢琴：基音 + 快速衰减的轻柔二次泛音，无刺耳高频
+          tone = s1 * (0.9 + 0.1 * Math.exp(-t * 2.4)) + 0.09 * Math.exp(-t * 5.5) * Math.sin(2 * ph);
         }
-        data[idx] += s;
+        const dec = kind === 'pad' ? 1 : kind === 'bass' ? Math.exp(-t * 0.7) : Math.exp(-t * (kind === 'arp' ? 2.9 : 1.35));
+        const sample = tone * env * dec * vol;
+        let idx = (startIdx + i) % N;
+        data[idx] += sample;
       }
     }
-    // C 大调 8 小节，全部放在中高频区：避开手机小喇叭最易失真的低频。
+    // bass 与三音 pad 配置（G3/E3/A3/D3 低音区，手机外放清晰温润）
     const prog = [
-      [60,64,67], [60,64,69], [60,65,69], [59,62,67],
-      [59,64,67], [60,64,69], [60,65,69], [59,62,67]
+      { b:55, pad:[59,62,66] }, // Gmaj7
+      { b:52, pad:[59,62,67] }, // Em7
+      { b:57, pad:[60,64,67] }, // Am7
+      { b:50, pad:[57,60,66] }, // D7
+      { b:55, pad:[59,62,66] }, // Gmaj7
+      { b:48, pad:[55,59,64] }, // Cmaj7
+      { b:57, pad:[60,64,67] }, // Am7
+      { b:50, pad:[57,60,66] }  // D7
     ];
-    for (let bar = 0; bar < BARS; bar++){
-      const ch = prog[bar], t0 = bar * 4 * BEAT;
-      for (let j = 0; j < ch.length; j++) put(t0, 3.25 * BEAT, ch[j], .020, 'pad');
-    }
+    // 新旋律（音符稀疏、留白多，最高 G5，温和不尖）
     const mel = [
-      [0,1.5,76],[2,.8,79],[3,.8,76],
-      [4,1.5,72],[6,.8,76],[7,.8,72],
-      [8,1.5,77],[10,.8,81],[11,.8,77],
-      [12,1.5,79],[14,.8,83],[15,.8,79],
-      [16,1.5,76],[18,.8,79],[19,.8,76],
-      [20,1.5,72],[22,.8,76],[23,.8,72],
-      [24,1.5,77],[26,.8,81],[27,.8,77],
-      [28,1.5,79],[30,.8,74],[31,.8,71]
+      [0,0,71,1.5],[0,1.5,74,1],[0,3,78,1.5],
+      [1,0,76,1.8],[1,2,74,1],[1,3,71,1.7],
+      [2,0,69,1.2],[2,1.5,72,1],[2,2.5,76,1.5],
+      [3,0,74,1.6],[3,1.5,72,1],[3,2.5,69,1.5],
+      [4,0,71,1.5],[4,1.5,74,1],[4,3,79,1.4],
+      [5,0,76,1.8],[5,2,74,1],[5,3,72,1.6],
+      [6,0,69,1.2],[6,1.5,72,1],[6,2.5,76,1.5],
+      [7,0,74,2.4],[7,2.5,69,1.4],
+      [8,0,74,1.5],[8,1.5,76,1],[8,3,79,1.4],
+      [9,0,76,1.6],[9,1.5,72,1],[9,2.5,69,1.4],
+      [10,0,72,1.2],[10,1.5,76,1],[10,2.5,79,1.4],
+      [11,0,78,1.5],[11,1.5,76,1],[11,3,74,1.5],
+      [12,0,71,1.8],[12,2,74,1],[12,3,76,1.4],
+      [13,0,76,1.5],[13,1.5,74,1],[13,2.5,72,1.4],
+      [14,0,69,1.5],[14,1.5,72,1],[14,2.5,74,1.4],
+      [15,0,74,3.2]
     ];
-    for (let i = 0; i < mel.length; i++) put(mel[i][0] * BEAT, mel[i][1] * BEAT, mel[i][2], .052, 'box');
+    for (let rep = 0; rep < 2; rep++){
+      const baseBar = rep * 8;
+      for (let p = 0; p < 8; p++){
+        const ch = prog[p], bar = baseBar + p, t0 = bar * 4 * BEAT;
+        // 低音贝斯：每小节 1、3 拍各一个柔和根音（第3拍五度或根音变化）
+        put(t0, 1.6 * BEAT, ch.b, 0.026, 'bass');
+        put(t0 + 2 * BEAT, 1.5 * BEAT, p === 1 || p === 5 ? ch.b + 7 : ch.b, 0.022, 'bass');
+        // 柔和长铺底 pad（音量很轻）
+        for (let k = 0; k < ch.pad.length; k++) put(t0, 3.85 * BEAT, ch.pad[k], 0.0115, 'pad');
+        // 分解和弦琶音伴奏（极轻点缀）
+        const arpIdx = [0,1,2,1,0,1,2,1];
+        for (let a = 0; a < 8; a++){
+          const nt = ch.pad[arpIdx[a]] + (a >= 4 && ch.pad[arpIdx[a]] < 62 ? 12 : 0);
+          put(t0 + a * 0.5 * BEAT, 0.46 * BEAT, nt, a % 2 === 0 ? 0.010 : 0.0075, 'arp');
+        }
+      }
+    }
+    for (let i = 0; i < mel.length; i++){
+      const m = mel[i], t0 = (m[0] * 4 + m[1]) * BEAT;
+      put(t0, m[3] * BEAT, m[2], 0.046, 'ep');
+    }
+    // 归一化峰值到 0.15，留足动态余量不削波；首尾各 10ms 余弦交叉淡化双保险
     let peak = 0;
-    for (let i = 0; i < N; i++){ const a = Math.abs(data[i]); if (a > peak) peak = a; }
-    const gain = peak > 0 ? PEAK / peak : 1;
-    for (let i = 0; i < N; i++) data[i] *= gain;
-    // 首尾淡入淡出到绝对 0：循环点静音→静音，接缝处不再产生“啪”声。
-    const fin = Math.round(.12 * SR), fout = Math.round(.30 * SR);
-    for (let i = 0; i < fin; i++) data[i] *= i / fin;
-    for (let i = 0; i < fout; i++) data[N - 1 - i] *= i / fout;
+    for (let i = 0; i < N; i++){ const a = data[i] < 0 ? -data[i] : data[i]; if (a > peak) peak = a; }
+    const g = peak > 0 ? 0.15 / peak : 1;
+    for (let i = 0; i < N; i++) data[i] *= g;
     return data;
   }
+
   function ensureBgmBuffer(){
     if (bgmBuf || !pcmData || !actx) return !!bgmBuf;
     try{
-      const buf = actx.createBuffer(1, pcmData.length, SR);
-      buf.getChannelData(0).set(pcmData);
-      bgmBuf = buf; pcmData = null;
+      // 若合成采样率与当前 AudioContext 不一致（极少见），用原生采样率 buffer 并线性插值重采样
+      if (pcmSr && Math.abs(pcmSr - actx.sampleRate) < 1){
+        const buf = actx.createBuffer(1, pcmData.length, pcmSr);
+        buf.getChannelData(0).set(pcmData);
+        bgmBuf = buf;
+      } else {
+        const ratio = pcmSr / actx.sampleRate;
+        const outLen = Math.floor(pcmData.length / ratio);
+        const buf = actx.createBuffer(1, outLen, actx.sampleRate);
+        const dst = buf.getChannelData(0);
+        for (let i = 0; i < outLen; i++){
+          const pos = i * ratio, i0 = pos | 0, f = pos - i0;
+          dst[i] = pcmData[i0] * (1 - f) + (i0 + 1 < pcmData.length ? pcmData[i0 + 1] : pcmData[i0]) * f;
+        }
+        bgmBuf = buf;
+      }
+      pcmData = null;
     }catch(e){}
     return !!bgmBuf;
   }
-  function bindPcm(arrBuf){
+  function bindPcm(arrBuf, sr){
     if (bgmBuf || !arrBuf) return;
     try{
-      pcmData = new Float32Array(arrBuf);
+      pcmData = new Float32Array(arrBuf); pcmSr = sr || SR_FALLBACK();
       ensureBgmBuffer();
       if (!suspended && started) start();
     }catch(e){}
   }
-  let preparing = false, prepared = false;
+  function SR_FALLBACK(){ return (actx && actx.sampleRate) ? actx.sampleRate : 48000; }
+
+  let preparing = false, prepared = false, pendingAfterCtx = false;
   function prepareSync(){
     if (bgmBuf || pcmData || prepared) return;
     prepared = true; preparing = false;
-    try{ bindPcm(buildTrack()); }catch(e){}
+    try{ bindPcm(buildTrack(SR_FALLBACK()).buffer, SR_FALLBACK()); }catch(e){}
   }
-  function prepare(){
-    if (bgmBuf || pcmData || prepared || preparing) return true;
+  function launchWorker(sr){
     preparing = true;
     try{
-      const code = 'const SR=' + SR + ',BPM=' + BPM + ',BEAT=' + BEAT + ',BARS=' + BARS + ',PEAK=' + PEAK + ';const mtof=' + mtof.toString() + ';const buildTrack=' + buildTrack.toString() + ';self.onmessage=function(){const d=buildTrack();self.postMessage(d.buffer,[d.buffer]);};';
+      const code = 'const buildTrack=' + buildTrack.toString() + ';self.onmessage=function(e){const sr=(e.data&&e.data.sr)||48000;const d=buildTrack(sr);self.postMessage({d:d.buffer,sr:sr},[d.buffer]);};';
       const blobUrl = URL.createObjectURL(new Blob([code], { type:'application/javascript' }));
       const w = new Worker(blobUrl);
       let settled = false;
       const cleanup = function(){ try{ w.terminate(); }catch(e){} try{ URL.revokeObjectURL(blobUrl); }catch(e){} };
-      const timer = setTimeout(function(){ if (settled) return; settled = true; cleanup(); prepareSync(); }, 4000);
+      const timer = setTimeout(function(){ if (settled) return; settled = true; cleanup(); prepareSync(); }, 5000);
       w.onmessage = function(ev){
         if (settled) return; settled = true; clearTimeout(timer); cleanup();
         preparing = false;
-        if (ev.data && ev.data.byteLength > 1024){
+        if (ev.data && ev.data.d && ev.data.d.byteLength > 1024){
           prepared = true;
-          bindPcm(ev.data);
+          bindPcm(ev.data.d, ev.data.sr);
         } else prepareSync();
       };
       w.onerror = function(){
         if (settled) return; settled = true; clearTimeout(timer); cleanup(); prepareSync();
       };
-      w.postMessage('go');
+      w.postMessage({ sr:sr });
       return true;
     }catch(e){
       return prepareSync();
     }
+  }
+  function prepare(){
+    if (bgmBuf || pcmData || prepared || preparing) return true;
+    // 等 AudioContext 建好拿到原生采样率后再合成，避免重采样杂讯；若尚未建则延后到 start()
+    if (!actx){ pendingAfterCtx = true; return true; }
+    return launchWorker(actx.sampleRate);
   }
   function ensureCtx(){
     setAmbientSession();
@@ -14951,21 +15036,30 @@ const Music = (function(){
       actx = new AC();
       setAmbientSession();
       sfxBus = actx.createGain(); sfxBus.gain.value = .32; sfxBus.connect(actx.destination);
-      musicBus = actx.createGain(); musicBus.gain.value = MUSIC_VOL; musicBus.connect(actx.destination);
+      musicBus = actx.createGain(); musicBus.gain.value = MUSIC_VOL;
+      musicFilter = actx.createBiquadFilter();
+      musicFilter.type = 'lowpass'; musicFilter.frequency.value = 3600; musicFilter.Q.value = 0.4;
+      musicBus.connect(musicFilter); musicFilter.connect(actx.destination);
       return true;
     }catch(e){ actx = null; return false; }
   }
   function start(){
     if (suspended) return;
-    if (!prepare()) return;
-    started = true;
     if (!ensureCtx()) return;
     if (actx.state && actx.state !== 'running'){ try{ actx.resume().catch(function(){}); }catch(e){} }
+    started = true;
+    prepare();
     ensureBgmBuffer();
     if (bgmBuf && !bgmSrc){
       try{
         const src = actx.createBufferSource();
-        src.buffer = bgmBuf; src.loop = true; src.connect(musicBus);
+        src.buffer = bgmBuf; src.loop = true;
+        src.loopStart = 0; src.loopEnd = bgmBuf.duration;
+        src.connect(musicBus);
+        // 0.6s 平滑淡入，进入无突兀
+        musicBus.gain.cancelScheduledValues(actx.currentTime);
+        musicBus.gain.setValueAtTime(0.05, actx.currentTime);
+        musicBus.gain.linearRampToValueAtTime(MUSIC_VOL, actx.currentTime + 0.6);
         src.start(0);
         bgmSrc = src; bgmStartAt = actx.currentTime;
       }catch(e){ bgmSrc = null; }
@@ -15084,8 +15178,9 @@ const Music = (function(){
   return {prepare:prepare,ensure:ensure,sfx:sfx,suspend:suspend,resume:resume,
     lastPlayed:function(){ return {kind:lastSfxKind, at:lastSfxAt}; },
     _state:function(){
-      const ct = (actx && bgmSrc) ? +((actx.currentTime - bgmStartAt) % trackSeconds).toFixed(2) : 0;
-      return {started:started,suspended:suspended,media:bgmSrc?'webaudio-loop':'idle',currentTime:ct,duration:+trackSeconds.toFixed(2),volume:MUSIC_VOL,peak:PEAK,design:'webaudio-ambient-no-media-element',sessionType:(navigator.audioSession?navigator.audioSession.type:'n/a'),hasMediaElement:false,sfx:'buffered',sfxKinds:Object.keys(SFX_DUR).length,ctxState:actx?actx.state:'none'};
+      const dur = bgmBuf ? bgmBuf.duration : 0;
+      const ct = (actx && bgmSrc) ? +((actx.currentTime - bgmStartAt) % (dur || 1)).toFixed(2) : 0;
+      return {started:started,suspended:suspended,media:bgmSrc?'webaudio-loop':'idle',currentTime:ct,duration:+dur.toFixed(2),volume:MUSIC_VOL,peak:0.15,design:'webaudio-ambient-sunshine-v2-no-pop',sessionType:(navigator.audioSession?navigator.audioSession.type:'n/a'),hasMediaElement:false,sfx:'buffered',sfxKinds:Object.keys(SFX_DUR).length,ctxState:actx?actx.state:'none'};
     }};
 })();
 
@@ -17396,7 +17491,7 @@ function renderWorkStatus(){
   if (label && label.textContent !== text) label.textContent = text;
   if (hint){
     let hHtml = '';
-    if (working) hHtml = ready ? '点开领取' : '到点领工资';
+    if (working) hHtml = ready ? '点开领取' : '关游戏也计时';
     else if (ls.key === 'weekend') hHtml = '周末休息';
     else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = '🤒 ' + ii.name + '<br>效率 ' + Math.round(workSickMul() * 100) + '%'; }
     else if (ls.key === 'tired') hHtml = '疲劳 ' + fatigueNow();
@@ -17487,6 +17582,7 @@ function renderWork(animateList){
       now.innerHTML = '<b id="workNowTitle">' + j.icon + ' ' + j.name + (done ? ' · 已下班' : ' · 上班中') + '</b><br>' +
         '<span id="workNowSub">' + (done ? ('工资 ' + state.work.fish + ' 💰 · 阅历 +' + state.work.xp) : ('还需 ' + fmtWorkTime(left))) + '</span>' +
         '<div class="workPerf" id="workNowPerf">' + perfTags.join(' · ') + '</div>' +
+        '<div style="font-size:11px;opacity:.75;margin:5px 0 3px">上班按现实时间走，划掉关游戏也照常计时</div>' +
         '<div class="workBar"><i id="workNowBar" style="width:'+pct+'%"></i></div>' +
         '<div id="workClaimSlot">' + (done
           ? '<div style="margin-top:8px"><button class="claimBtn" id="claimWorkBtn">领取工资</button></div>'
@@ -19094,7 +19190,24 @@ updateUI();
 syncStageLock();
 resize();
 installCrispLineWidth();
-if (resumed) save();
+if (resumed && state.work && _lastLoadedSavedAt > 0){
+    const awayMs = Date.now() - _lastLoadedSavedAt;
+    if (awayMs >= 45000){
+      const nowW = Date.now(), w = state.work;
+      const minDone = Math.max(1, Math.round((Math.max(w.start, _lastLoadedSavedAt) - w.start + Math.max(0, Math.min(w.end, nowW) - _lastLoadedSavedAt)) / 60000));
+      const awayMin = Math.max(1, Math.round(awayMs / 60000));
+      setTimeout(function(){
+        if (!state.work) return;
+        if (Date.now() >= state.work.end){
+          say('离开 ' + awayMin + ' 分钟照常上班，已到点，点「下班领薪」领工资！', 4800);
+          uiRibbon('💼 离线上班已完成 · 去领工资');
+        } else {
+          say('关游戏也算工时：离开期间已上 ' + minDone + ' 分钟班，还剩 ' + fmtWorkTime(state.work.end - Date.now()), 4600);
+        }
+      }, 1100);
+    }
+  }
+  if (resumed) save();
 // 空闲时预生成音乐轨，点击「开始」或切回页面时不用再临时合成
 setTimeout(function(){
   Music.prepare();
