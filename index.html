@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231d';
+  var BUILD = '20261231e';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2744,7 +2744,7 @@ input, textarea{
           <div class="homeFixList" id="homeFixList"></div>
         </div>
         <div class="itemFixSec" id="itemFixSec" style="display:none">
-          <div class="ifSecHead"><b id="ifSecTitle">🔧 物品维修</b><span>修回八成 · 换新全新</span></div>
+          <div class="ifSecHead"><b id="ifSecTitle">🔧 物品维修</b><span>修回八成 · 满5次换新</span></div>
           <div class="itemFixList" id="itemFixList"></div>
         </div>
       </div>
@@ -19003,9 +19003,12 @@ function renderItemFixSec(){
     if (iEl.textContent !== dTxt) iEl.textContent = dTxt;
     if (iEl.classList.contains('bad') !== (dur <= 0)) iEl.classList.toggle('bad', dur <= 0);
     const fc = itemFixCost(it), nc = itemNewCost(it);
-    const fTxt = maxed ? '修满5次' : ('修 ' + fc + '💰'), nTxt2 = '换新 ' + nc + '💰';
+    const fTxt = '修 ' + fc + '💰', nTxt2 = '换新 ' + nc + '💰';
     if (bf.textContent !== fTxt) bf.textContent = fTxt;
     if (bn.textContent !== nTxt2) bn.textContent = nTxt2;
+    const bfDisp = maxed ? 'none' : '', bnDisp = maxed ? '' : 'none';
+    if (bf.style.display !== bfDisp) bf.style.display = bfDisp;
+    if (bn.style.display !== bnDisp) bn.style.display = bnDisp;
     if (bf.disabled !== maxed) bf.disabled = maxed;
     if (bn.disabled !== false) bn.disabled = false;
     const bfT = maxed ? '已修满 5 次不能再修，请点右侧换新' : ('花 ' + fc + ' 钱修理，耐久恢复到 80%（已修 ' + fcnt + '/5 次，最多修 5 次）');
