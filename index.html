@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231m';
+  var BUILD = '20261231n';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -1766,6 +1766,9 @@
   }
   #evtMask .evtBtns button:not(:disabled):hover{transform:translateY(-1.5px); box-shadow:0 11px 24px rgba(0,0,0,.42), 0 0 18px rgba(255,186,110,.14), inset 0 1px 0 rgba(255,236,202,.28) !important}
   #evtMask .evtBtns button:not(:disabled):active{transform:translateY(1px) scale(.985)}
+#evtMask .evtBtns button:disabled{opacity:.44 !important; filter:grayscale(.4) !important; transform:none !important; box-shadow:none !important; cursor:not-allowed !important}
+#evtBroke{margin:8px auto 0; width:100%; max-width:340px; padding:10px 12px; border-radius:13px; font-size:12px; font-weight:800; line-height:1.4; color:#ffe4be !important; background:rgba(255,214,150,.10) !important; border:1px solid rgba(255,206,138,.38) !important; box-shadow:inset 0 1px 0 rgba(255,236,202,.14) !important}
+#evtBroke:active{transform:scale(.985)}
   #weatherTag,#sickChip{transition:transform .16s ease, box-shadow .18s ease, filter .18s ease}
   #weatherTag:hover,#sickChip:hover{filter:brightness(1.08)}
   @keyframes cozyFloat{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-4px) rotate(1.5deg)}}
@@ -2548,6 +2551,7 @@ input, textarea{
           <button id="evtA"></button>
           <button id="evtB"></button>
         </div>
+        <button id="evtBroke" type="button" style="display:none"></button>
       </div>
     </div>
 
@@ -15780,6 +15784,7 @@ function updateUI(){
   }
   renderWorkStatus();
   renderHouseDurBadge();
+  if (evtMask && evtMask.classList.contains('show')) syncEvtButtonsCredit(false);
 }
 
 const EFF_STAT_KEYS = { mood:1, satiety:1, clean:1, energy:1, fatigue:1 };
@@ -15790,7 +15795,7 @@ function applyEff(eff){
     if (!isFinite(v)) continue;
     if (k === 'fish'){
       const amt = Math.round(v);
-      if (amt < 0){ spendMoney(-amt); econAdd('spend', -amt); }
+      if (amt < 0){ const paidEff = spendMoney(-amt); if (paidEff > 0) econAdd('spend', paidEff); }
       else if (amt > 0){ state.fish += amt; econAdd('income', amt); }
     }
     else if (EFF_STAT_KEYS[k] && typeof state[k] === 'number'){
@@ -16023,8 +16028,8 @@ function finishActSession(now){
     if (!isNew && itemFixCountOf(it.id) >= ITEM_MAX_FIX){ say(it.name + ' 已修满 5 次，这次没修成，请直接换新', 3000); updateUI(); save(); return; }
     const cost = isNew ? itemNewCost(it) : itemFixCost(it);
     if (!canAffordCredit(cost)){ debtCapTip(); updateUI(); save(); return; }
-    spendMoney(cost);
-    econAdd('spend', cost);
+    const paidFixNow = spendMoney(cost);
+    if (paidFixNow > 0) econAdd('spend', paidFixNow);
     ensureItemDur()[it.id] = isNew ? 100 : 80;
     if (isNew){
       if (!state.itemFixCount || typeof state.itemFixCount !== 'object') state.itemFixCount = {};
@@ -16669,8 +16674,8 @@ function applyDailyActResult(kind, d){
     {
       if (!canAffordCredit(cost)){ debtCapTip(); updateUI(); save(); return; }
       const bSat = state.satiety || 0, bEn = state.energy || 0;
-      spendMoney(cost);
-      econAdd('spend', cost);
+      const paidMealNow = spendMoney(cost);
+      if (paidMealNow > 0) econAdd('spend', paidMealNow);
       state.satiety = Math.min(statMax(), state.satiety + fd.satiety);
       state.energy = Math.min(statMax(), state.energy + fd.energy);
       spendAp(1, 25);
@@ -16736,9 +16741,8 @@ function doSleep(){
 
 function runSleepDayBreak(seq, sleepClock){
   const avg = Math.round((state.satiety + state.mood + state.clean + state.energy) / 4);
-    if (seq !== runSeq) return;
+    if (state.phase !== 'play'){ state.actSession = null; state.busy = false; state.asleep = false; return; }
     state.actSession = null;
-    if (state.phase !== 'play'){ state.busy = false; state.asleep = false; return; }
     state.growth = Math.min(140, state.growth + Math.max(1, Math.round(avg / 12)));
     addXp(Math.max(2, Math.round(avg / 10)));
     settleEconDay();
@@ -16981,6 +16985,7 @@ const evtTitle = document.getElementById('evtTitle');
 const evtDesc = document.getElementById('evtDesc');
 const evtA = document.getElementById('evtA');
 const evtB = document.getElementById('evtB');
+const evtBroke = document.getElementById('evtBroke');
 const disasterFxEl = document.getElementById('disasterFx');
 let disasterFxTimer = 0, disasterFxKind = '';
 let disasterScene = null;
@@ -17096,6 +17101,7 @@ function triggerEvent(isSudden){
   evtA.innerHTML = '<b>' + ev.a.label + '</b><i>' + ev.a.tip + '</i>';
   evtB.innerHTML = '<b>' + ev.b.label + '</b><i>' + ev.b.tip + '</i>';
   evtB.style.display = '';
+  syncEvtButtonsCredit(true);
   showMaskSmooth(evtMask);
   lastEventPopAt = Date.now();
   uiSparkAt(innerWidth / 2, innerHeight * 0.4, 8, ['#b8dcff','#ffe3a0','#ffffff'], 72);
@@ -17116,6 +17122,7 @@ function triggerRewardEvent(){
   evtDesc.textContent = ev.desc;
   evtA.innerHTML = '<b>收下奖励</b><i>' + ev.tip + '</i>';
   evtB.style.display = 'none';
+  syncEvtButtonsCredit(true);
   showMaskSmooth(evtMask);
   uiSparkAt(innerWidth / 2, innerHeight * 0.4, 10, ['#ffe08a','#ffb6ca','#9bd8ff'], 78);
   updateUI();
@@ -17147,6 +17154,7 @@ function triggerDisasterEvent(){
   evtA.innerHTML = '<b>' + ev.a.label + '</b><i>' + ev.a.tip + homeDamageTip(ev.a.dmg) + '</i>';
   evtB.innerHTML = '<b>' + ev.b.label + '</b><i>' + ev.b.tip + homeDamageTip(ev.b.dmg) + '</i>';
   evtB.style.display = '';
+  syncEvtButtonsCredit(true);
   evtMask.classList.add('disaster');
   showMaskSmooth(evtMask);
   _lastDisasterIdx = idx;
@@ -17176,7 +17184,10 @@ function chooseEvent(which){
   }
   if (state.disasterOpen !== null){
     const dev = DISASTER_EVENTS[state.disasterOpen];
+    if (!dev){ state.disasterOpen = null; evtMask.classList.remove('show', 'disaster'); updateUI(); return; }
     const dopt = which === 0 ? dev.a : dev.b;
+    const dcost = evtOptFishCost(dopt);
+    if (dcost > 0 && !canAffordCredit(dcost)){ syncEvtButtonsCredit(false); debtCapTip(); return; }
     state.disasterOpen = null;
     evtMask.classList.remove('show');
     evtMask.classList.remove('disaster');
@@ -17206,9 +17217,11 @@ function chooseEvent(which){
   }
   if (state.eventOpen === null) return;
   const ev = EVENTS[state.eventOpen];
-  state.eventOpen = null;
-  if (!ev){ evtMask.classList.remove('show', 'disaster'); updateUI(); return; }
+  if (!ev){ state.eventOpen = null; evtMask.classList.remove('show', 'disaster'); updateUI(); return; }
   const opt = which === 0 ? ev.a : ev.b;
+  const ecost = evtOptFishCost(opt);
+  if (ecost > 0 && !canAffordCredit(ecost)){ syncEvtButtonsCredit(false); debtCapTip(); return; }
+  state.eventOpen = null;
   applyEff(opt.eff || {});
   evtMask.classList.remove('show');
   evtMask.classList.remove('disaster');
@@ -17218,8 +17231,108 @@ function chooseEvent(which){
   updateUI();
   save();
 }
+function evtOptFishCost(opt){
+  const f = opt && opt.eff ? Number(opt.eff.fish) : 0;
+  return isFinite(f) && f < 0 ? Math.round(-f) : 0;
+}
+function syncEvtButtonsCredit(force){
+  if (!evtA || !evtB) return;
+  const isReward = state.rewardOpen !== null;
+  let optA = null, optB = null;
+  if (isReward){ const r = REWARD_EVENTS[state.rewardOpen]; if (r) optA = r; }
+  else if (state.disasterOpen !== null){ const d = DISASTER_EVENTS[state.disasterOpen]; if (d){ optA = d.a; optB = d.b; } }
+  else if (state.eventOpen !== null){ const e = EVENTS[state.eventOpen]; if (e){ optA = e.a; optB = e.b; } }
+  if (!optA){
+    if (evtA.disabled) evtA.disabled = false;
+    if (evtB.disabled) evtB.disabled = false;
+    delete evtA.dataset.rawReady; delete evtB.dataset.rawReady;
+    if (evtBroke && evtBroke.style.display !== 'none') evtBroke.style.display = 'none';
+    return;
+  }
+  const costA = evtOptFishCost(optA), costB = optB ? evtOptFishCost(optB) : 0;
+  const poorA = !isReward && costA > 0 && !canAffordCredit(costA);
+  const poorB = !isReward && costB > 0 && !canAffordCredit(costB);
+  const applyOne = function(btn, opt, poor){
+    if (!btn || !opt) return;
+    if (force || btn.dataset.rawReady !== '1'){
+      const bEl = btn.querySelector('b'), iEl = btn.querySelector('i');
+      btn.dataset.rawB = bEl ? bEl.textContent : String(opt.label || '');
+      btn.dataset.rawI = iEl ? iEl.textContent : String(opt.tip || '');
+      btn.dataset.rawReady = '1';
+    }
+    if (btn.disabled !== poor) btn.disabled = poor;
+    const curB = btn.querySelector('b'), curI = btn.querySelector('i');
+    const wantB = btn.dataset.rawB || '';
+    const wantI = poor ? ((btn.dataset.rawI || '') + ' · 欠款满不可超支') : (btn.dataset.rawI || '');
+    if (curB && curB.textContent !== wantB) curB.textContent = wantB;
+    if (curI && curI.textContent !== wantI) curI.textContent = wantI;
+  };
+  applyOne(evtA, optA, poorA);
+  applyOne(evtB, optB, poorB);
+  const showBroke = !isReward && (state.eventOpen !== null || state.disasterOpen !== null) && poorA && poorB && evtB.style.display !== 'none';
+  if (evtBroke){
+    if (showBroke){
+      const txt = state.disasterOpen !== null
+        ? '🪫 没钱处理先硬扛 · 不花钱（心情 -10 · 精力 -8 · 小屋承受原损失）'
+        : '😮‍💨 拿不出钱先硬扛 · 不花钱（心情 -8 · 精力 -6）';
+      if (evtBroke.textContent !== txt) evtBroke.textContent = txt;
+      if (evtBroke.style.display !== 'block') evtBroke.style.display = 'block';
+    } else if (evtBroke.style.display !== 'none'){
+      evtBroke.style.display = 'none';
+    }
+  }
+}
+function chooseBrokeEvent(){
+  if (state.rewardOpen !== null || (state.eventOpen === null && state.disasterOpen === null)) return false;
+  if (!evtMask.classList.contains('show')) return false;
+  syncEvtButtonsCredit(false);
+  if ((evtA.style.display !== 'none' && !evtA.disabled) || (evtB.style.display !== 'none' && !evtB.disabled)) return false;
+  if (state.disasterOpen !== null){
+    const dev = DISASTER_EVENTS[state.disasterOpen];
+    state.disasterOpen = null;
+    evtMask.classList.remove('show', 'disaster');
+    if (evtBroke) evtBroke.style.display = 'none';
+    if (dev){
+      const daDmg = Number(dev.a && dev.a.dmg) || 0, dbDmg = Number(dev.b && dev.b.dmg) || 0;
+      const dopt = (dev.b && dbDmg > daDmg) ? dev.b : (dev.a || { dmg:1 });
+      extendDisasterAftermath(dev.fx || 'quake');
+      state.mood = Math.max(0, state.mood - 10);
+      state.energy = Math.max(0, state.energy - 8);
+      const added = dopt.dmg ? addHomeDamage(dopt.dmg) : [];
+      if (added.length){
+        const hs = homeDamageSummary();
+        let aidNote = '';
+        if (state.fish < hs.cost){
+          const aid = Math.min(200, hs.cost - state.fish);
+          if (aid > 0){ state.fish += aid; econAdd('income', aid); aidNote = ' 邻居们凑了 ' + aid + ' 💰 应急。'; }
+        }
+        say('钱不够处理只能硬扛过去：心情 -10、精力 -8，小屋受损（修缮需 ' + hs.cost + ' 💰）。' + aidNote, 5200);
+        uiRibbon('🔧 小屋受损 · 修 ' + hs.cost + '💰');
+      } else {
+        say('钱不够处理只能硬扛过去：心情 -10、精力 -8，好在小屋没添新伤。', 3800);
+      }
+    }
+    wfxAction('event');
+    Music.sfx('bad');
+    updateUI();
+    save();
+    return true;
+  }
+  state.eventOpen = null;
+  evtMask.classList.remove('show', 'disaster');
+  if (evtBroke) evtBroke.style.display = 'none';
+  state.mood = Math.max(0, state.mood - 8);
+  state.energy = Math.max(0, state.energy - 6);
+  say('拿不出钱应急，只能先硬扛着：心情 -8、精力 -6（未花钱）', 3400);
+  wfxAction('event');
+  Music.sfx('bad');
+  updateUI();
+  save();
+  return true;
+}
 evtA.addEventListener('click', function(){ chooseEvent(0); });
 evtB.addEventListener('click', function(){ chooseEvent(1); });
+if (evtBroke) evtBroke.addEventListener('click', function(){ chooseBrokeEvent(); });
 
 // ---------- 突发事件与灾难事件：提高概率、纯随机触发 ----------
 let suddenTimer = 0;
@@ -18185,6 +18298,9 @@ function applySaveJsonText(text){
     evtMask.classList.remove('disaster');
     state.asleep = false; state.busy = false; state.eventOpen = null; state.rewardOpen = null; state.disasterOpen = null;
     document.getElementById('evtB').style.display = '';
+  if (typeof evtA !== 'undefined' && evtA) evtA.disabled = false;
+  if (typeof evtB !== 'undefined' && evtB) evtB.disabled = false;
+  if (typeof evtBroke !== 'undefined' && evtBroke) evtBroke.style.display = 'none';
     document.querySelectorAll('.mask.show').forEach(function(x){ x.classList.remove('show'); });
     _storageWarn = !checkStorageWritable(); updateSaveBackupUI();
     renderJournal(); updateUI(); save();
@@ -18677,9 +18793,10 @@ function chooseVisit(which){
   if (visitCashCost(opt) > creditAvail()){ debtCapTip(); return false; }
   visitCur = -1;
   visitMask.classList.remove('show');
-  if (opt.cost){ spendMoney(opt.cost); econAdd('spend', opt.cost); }
+  const vTotalPay = visitCashCost(opt);
+  if (vTotalPay > 0){ const vPaidNow = spendMoney(vTotalPay); if (vPaidNow > 0) econAdd('spend', vPaidNow); }
   const vEff = Object.assign({}, opt.eff || {});
-  if (vEff.fish < 0){ const pay = -vEff.fish; spendMoney(pay); econAdd('spend', pay); delete vEff.fish; }
+  if (vEff.fish < 0) delete vEff.fish;
   applyEff(vEff);
   if (opt.grow){ state.growth = Math.min(140, state.growth + opt.grow); checkStageUp(); }
   const oldFavor = state.neighborFavor || 0;
@@ -19366,6 +19483,9 @@ function clearTransientRuntime(){
 function resetGame(){
   clearTransientRuntime();
   document.getElementById('evtB').style.display = '';
+  if (typeof evtA !== 'undefined' && evtA) evtA.disabled = false;
+  if (typeof evtB !== 'undefined' && evtB) evtB.disabled = false;
+  if (typeof evtBroke !== 'undefined' && evtBroke) evtBroke.style.display = 'none';
   clearTimeout(toastTimer);
   if (sayEl){ sayEl.classList.remove('show'); sayEl.textContent = ''; }
   lastSayMsg = ''; lastSayAt = -1e9;
