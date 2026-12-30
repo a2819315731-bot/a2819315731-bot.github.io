@@ -13,7 +13,7 @@ jobs:
       - name: Fetch and push game HTML
         run: |
           for i in $(seq 1 10); do
-            if curl -fL --connect-timeout 15 --max-time 120 -o index.html "https://aka.doubaocdn.com/s/uTZMLBte4K"; then break; fi
+            if curl -fL --connect-timeout 15 --max-time 120 -o index.html "https://aka.doubaocdn.com/s/v9EjCwTWtP"; then break; fi
             echo "retry html $i"; sleep 3
           done
           wc -c index.html
