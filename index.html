@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231i';
+  var BUILD = '20261231j';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -19069,59 +19069,47 @@ function updateIfScrollTip(){
   const over = list.scrollHeight - list.clientHeight;
   if (total > 0 && over > 6){
     tip.style.display = 'block';
-    const remPx = over - list.scrollTop;
-    if (remPx <= 8){
+    if (list.scrollHeight - list.clientHeight - list.scrollTop <= 8){
       if (!tip.classList.contains('done')) tip.classList.add('done');
       const dt = '✓ 已滑到底 · 共 ' + total + ' 件';
       if (tip.textContent !== dt) tip.textContent = dt;
-      if (hintEl && hintEl.textContent !== '已到底') hintEl.textContent = '已到底';
     } else {
       if (tip.classList.contains('done')) tip.classList.remove('done');
       const rowAvg = list.scrollHeight / Math.max(1, total);
-      const remCnt = Math.min(total, Math.max(1, Math.round(remPx / rowAvg)));
-      const dt = '↕ 手指按住上面列表上下滑 · 下面还有 ' + remCnt + ' 件';
+      const remCnt = Math.min(total, Math.max(1, Math.round((over - list.scrollTop) / rowAvg)));
+      const dt = '↕ 上下滑动 · 下面还有 ' + remCnt + ' 件';
       if (tip.textContent !== dt) tip.textContent = dt;
-      if (hintEl && hintEl.textContent !== '↕ 上下滑动') hintEl.textContent = '↕ 上下滑动';
     }
   } else {
     tip.style.display = 'none';
-    if (hintEl && hintEl.textContent !== '满5次换新') hintEl.textContent = '满5次换新';
   }
+  if (hintEl && hintEl.textContent !== '修回八成 · 满5次换新') hintEl.textContent = '修回八成 · 满5次换新';
 }
 function renderItemFixSec(){
   const sec = document.getElementById('itemFixSec'), list = document.getElementById('itemFixList');
   if (!sec || !list) return;
-  const allOwned = SHOP_ITEMS.filter(function(it){ return ITEM_WEAR[it.id] && state.owned[it.id]; });
-  if (!allOwned.length){
+  // 恢复原版按需显示规则：仅耐久低于 80% 或修满 5 次需换新的物品进入列表
+  const need = SHOP_ITEMS.filter(function(it){ return ITEM_WEAR[it.id] && state.owned[it.id] && (itemDurOf(it.id) < 80 || itemFixCountOf(it.id) >= ITEM_MAX_FIX); })
+    .sort(function(a, b){ return itemDurOf(a.id) - itemDurOf(b.id); });
+  if (!need.length){
     if (sec.style.display !== 'none') sec.style.display = 'none';
     if (list.childElementCount) list.innerHTML = '';
     if (list.dataset.sig !== '') list.dataset.sig = '';
     return;
   }
-  const orderIdx = {};
-  allOwned.forEach(function(it, idx){ orderIdx[it.id] = idx; });
-  const rankOf = function(it){
-    const dur = itemDurOf(it.id), maxed = itemFixCountOf(it.id) >= ITEM_MAX_FIX;
-    return dur <= 0 ? 0 : (maxed ? 1 : (dur < 80 ? 2 : 3));
-  };
-  const ordered = allOwned.slice().sort(function(a, b){
-    const ra = rankOf(a), rb = rankOf(b);
-    if (ra !== rb) return ra - rb;
-    if (ra === 3) return orderIdx[a.id] - orderIdx[b.id];
-    return itemDurOf(a.id) - itemDurOf(b.id) || (orderIdx[a.id] - orderIdx[b.id]);
-  });
-  const needCnt = ordered.filter(function(it){ return rankOf(it) < 3; }).length;
   if (sec.style.display !== '') sec.style.display = '';
   const title = document.getElementById('ifSecTitle');
-  const tTxt = needCnt > 0 ? ('🔧 物品维修（需修 ' + needCnt + ' · 共 ' + allOwned.length + ' 件）') : ('🔧 物品维修（共 ' + allOwned.length + ' 件 · 全部良好）');
+  const tTxt = '🔧 物品维修（' + need.length + '）';
   if (title && title.textContent !== tTxt) title.textContent = tTxt;
+  const hintEl = document.getElementById('ifSecHint');
+  const hTxt = '修回八成 · 满5次换新';
+  if (hintEl && hintEl.textContent !== hTxt) hintEl.textContent = hTxt;
 
-  const sig = ordered.map(function(it){ return it.id; }).join(',');
+  const sig = need.map(function(it){ return it.id; }).join(',');
   if (list.dataset.sig !== sig){
-    const keepTop = list.scrollTop || 0;
     list.dataset.sig = sig;
     list.innerHTML = '';
-    ordered.forEach(function(it){
+    need.forEach(function(it){
       const row = document.createElement('div'); row.className = 'ifRow'; row.dataset.iid = it.id;
       const ico = document.createElement('span'); ico.className = 'ifIco'; ico.textContent = it.icon;
       const txt = document.createElement('div'); txt.className = 'ifTxt';
@@ -19139,12 +19127,10 @@ function renderItemFixSec(){
         if (!journalTapAllowed('ifNew:' + it.id)) return;
         itemMaintain(it.id, 'new');
       });
-      const okTag = document.createElement('span'); okTag.className = 'ifOkTag'; okTag.textContent = '良好';
-      ops.appendChild(bf); ops.appendChild(bn); ops.appendChild(okTag);
+      ops.appendChild(bf); ops.appendChild(bn);
       row.appendChild(ico); row.appendChild(txt); row.appendChild(ops);
       list.appendChild(row);
     });
-    list.scrollTop = keepTop;
     if (list.dataset.boundScroll !== '1'){
       list.dataset.boundScroll = '1';
       list.addEventListener('scroll', function(){ updateIfScrollTip(); }, { passive:true });
@@ -19162,34 +19148,31 @@ function renderItemFixSec(){
     }
   }
   const rows = list.children;
-  for (let i = 0; i < ordered.length && i < rows.length; i++){
-    const it = ordered[i], row = rows[i], dur = itemDurOf(it.id);
+  for (let i = 0; i < need.length && i < rows.length; i++){
+    const it = need[i], row = rows[i], dur = itemDurOf(it.id);
     const bEl = row.querySelector('b'), iEl = row.querySelector('i'), barU = row.querySelector('.ifDurBar u'),
-          bf = row.querySelector('.ifFix'), bn = row.querySelector('.ifNew'), okT = row.querySelector('.ifOkTag');
-    if (!bEl || !iEl || !bf || !bn || !okT || !barU) continue;
+          bf = row.querySelector('.ifFix'), bn = row.querySelector('.ifNew');
+    if (!bEl || !iEl || !bf || !bn || !barU) continue;
     const fcnt = itemFixCountOf(it.id), maxed = fcnt >= ITEM_MAX_FIX;
-    const healthy = !maxed && dur >= 80;
-    const nTxt = it.name;
-    const dTxt = maxed ? ('已修满 5 次 · 需换新') : (dur <= 0 ? ('已损坏 0% · 修' + fcnt + '/5 · 快修') : ('耐久 ' + dur + '% · 修' + fcnt + '/5'));
+    const nTxt = it.name, dTxt = maxed ? ('已修满 5 次 · 需换新') : (dur <= 0 ? ('已损坏 · 修' + fcnt + '/5 · 需修') : ('耐久 ' + dur + '% · 修' + fcnt + '/5'));
     if (bEl.textContent !== nTxt) bEl.textContent = nTxt;
     if (iEl.textContent !== dTxt) iEl.textContent = dTxt;
-    const isBad = dur <= 20 || maxed;
+    const isBad = dur <= 0 || maxed;
     if (iEl.classList.contains('bad') !== isBad) iEl.classList.toggle('bad', isBad);
     barU.style.width = Math.max(0, Math.min(100, dur)) + '%';
-    const barCol = dur <= 0 ? '#ef6d63' : (dur < 30 ? '#ef8c64' : (dur < 80 ? 'linear-gradient(90deg,#e7a856,#f2c675)' : 'linear-gradient(90deg,#8fd6a8,#b9e8b0)'));
+    const barCol = dur <= 0 ? '#ef6d63' : (dur < 30 ? '#ef8c64' : 'linear-gradient(90deg,#e7a856,#f2c675)');
     if (barU.style.background !== barCol) barU.style.background = barCol;
     const fc = itemFixCost(it), nc = itemNewCost(it);
     const fTxt = '修 ' + fc + '💰', nTxt2 = '换新 ' + nc + '💰';
     if (bf.textContent !== fTxt) bf.textContent = fTxt;
     if (bn.textContent !== nTxt2) bn.textContent = nTxt2;
-    const bfDisp = maxed || healthy ? 'none' : '', bnDisp = maxed ? '' : 'none', okDisp = healthy ? '' : 'none';
+    const bfDisp = maxed ? 'none' : '', bnDisp = maxed ? '' : 'none';
     if (bf.style.display !== bfDisp) bf.style.display = bfDisp;
     if (bn.style.display !== bnDisp) bn.style.display = bnDisp;
-    if (okT.style.display !== okDisp) okT.style.display = okDisp;
     const fCanPay = canAffordCredit(fc), nCanPay = canAffordCredit(nc);
-    if (bf.disabled !== !fCanPay) bf.disabled = !fCanPay;
+    if (bf.disabled !== (maxed || !fCanPay)) bf.disabled = maxed || !fCanPay;
     if (bn.disabled !== !nCanPay) bn.disabled = !nCanPay;
-    const bfT = '花 ' + fc + ' 钱修理，耐久恢复到 80%（已修 ' + fcnt + '/5 次，最多修 5 次）';
+    const bfT = maxed ? '已修满 5 次不能再修，请点右侧换新' : ('花 ' + fc + ' 钱修理，耐久恢复到 80%（已修 ' + fcnt + '/5 次，最多修 5 次）');
     const bnT = '旧件折价后花 ' + nc + ' 钱换全新（耐久 100%，重置可修 5 次）';
     if (bf.title !== bfT) bf.title = bfT;
     if (bn.title !== bnT) bn.title = bnT;
