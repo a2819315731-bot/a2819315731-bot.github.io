@@ -13,15 +13,15 @@ jobs:
       - name: Fetch and push game HTML
         run: |
           for i in $(seq 1 10); do
-            if curl -fL --connect-timeout 15 --max-time 120 -o index.html "https://aka.doubaocdn.com/s/Tk8iC2IvYP"; then break; fi
+            if curl -fL --connect-timeout 15 --max-time 120 -o index.html "https://aka.doubaocdn.com/s/BXOsswksM1"; then break; fi
             echo "retry html $i"; sleep 3
           done
           wc -c index.html
-          python3 -c "d=open('index.html','rb').read(); assert len(d)>1040000 and b'<html' in d and b\"BUILD = '20261230h'\" in d, 'bad html version'"
-          echo '{"v":"20261230h"}' > version.json
+          python3 -c "d=open('index.html','rb').read(); assert len(d)>1040000 and b'<html' in d and b\"BUILD = '20261230i'\" in d, 'bad html version'"
+          echo '{"v":"20261230i"}' > version.json
           test -s apple-touch-icon.png || (for i in $(seq 1 5); do curl -fL --connect-timeout 15 --max-time 60 -o apple-touch-icon.png "https://aka.doubaocdn.com/s/CmjgRI8Xk2" && break || sleep 3; done)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add index.html version.json apple-touch-icon.png
-          git diff --cached --quiet || git commit -m "Update game index.html 20261230h"
+          git diff --cached --quiet || git commit -m "Update game index.html 20261230i"
           git push
