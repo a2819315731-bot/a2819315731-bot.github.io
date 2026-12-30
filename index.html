@@ -2,6 +2,44 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script>
+(function(){
+  var BUILD = '20261230c';
+  window.__GAME_BUILD = BUILD;
+  var lastCheck = 0;
+  function doCheck(){
+    try {
+      var now = Date.now();
+      if (now - lastCheck < 20000) return;
+      lastCheck = now;
+      fetch('version.json?t=' + now, { cache: 'no-store', credentials: 'same-origin' }).then(function(r){
+        if (!r.ok) return null;
+        return r.json();
+      }).then(function(j){
+        if (!j || !j.v || j.v === BUILD) return;
+        var u = new URL(location.href);
+        var curV = u.searchParams.get('_v');
+        if (curV === String(j.v)){
+          // 带新版本参数仍拿到旧缓存时，最多原地强刷一次（sessionStorage 防死循环）
+          var key = '_updTry_' + j.v;
+          var n = 0;
+          try { n = Number(sessionStorage.getItem(key) || 0); } catch(e){}
+          if (n >= 1) return;
+          try { sessionStorage.setItem(key, String(n + 1)); } catch(e){}
+          location.reload();
+          return;
+        }
+        u.searchParams.set('_v', String(j.v));
+        location.replace(u.pathname + '?' + u.searchParams.toString());
+      }).catch(function(){});
+    } catch(e){}
+  }
+  window.addEventListener('load', function(){ setTimeout(doCheck, 1200); });
+  document.addEventListener('visibilitychange', function(){
+    if (!document.hidden) doCheck();
+  });
+})();
+</script>
 <meta name="theme-color" content="#191217">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
