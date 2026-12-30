@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231c';
+  var BUILD = '20261231d';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2258,7 +2258,7 @@
 .bkBar{height:6px; margin-top:5px; border-radius:99px; background:rgba(255,240,220,.12); overflow:hidden}
 .bkBar i{display:block; width:0; height:100%; border-radius:99px; background:linear-gradient(90deg,#ffc978,#ffe6a8); transition:width .3s ease}
 .bankPop .bkHouse .huGo{width:100%; margin-top:6px; padding:5px 6px; min-height:28px; font-size:10.5px}
-#fishPill.inDebt{border-color:rgba(255,110,125,.8)!important;}#fishPill.inDebt #fishTxt{color:#ff8f99!important;}#fishPill.inDebt::after{content:'欠';font-size:10px;line-height:1;padding:2px 4px;border-radius:5px;background:rgba(220,60,80,.85);color:#fff;font-style:normal;}
+#fishPill.inDebt{border-color:rgba(255,110,125,.8)!important;}#fishPill.inDebt #fishTxt{color:#ff8f99!important;}
 </style>
 
 <style>
@@ -11859,7 +11859,7 @@ function freshState(){
     asleep:false, busy:false,
     illness:null, lastIllnessDay:0, lastSuddenDay:0, lastNightShiftDay:0, lowDur:freshLowDur(),
     poseAct:null, eventOpen:null,
-    owned:{}, worn:{}, itemDur:{},
+    owned:{}, worn:{}, itemDur:{}, itemFixCount:{},
     lastEvent:-1, rewardOpen:null, lastRewardDay:0, disasterOpen:null, lastDisasterDay:0,
     talents:{feed:0,play:0,clean:0,work:0}, work:null, workDay:0, workCount:0, totalJobs:0,
     fatigue:100, workStreak:0, workedToday:false, restDays:0,
@@ -11893,7 +11893,7 @@ function serializeSave(){
       lastNightShiftDay:state.lastNightShiftDay || 0,
       weekStats:ensureWeekStats(), lastWeekSummary:state.lastWeekSummary || null,
       illness:state.illness, lowDur:state.lowDur || freshLowDur(), lastIllnessDay:state.lastIllnessDay, lastSuddenDay:state.lastSuddenDay,
-      owned:Object.keys(state.owned).filter(function(k){ return state.owned[k]; }), itemDur: (state.itemDur && typeof state.itemDur === 'object') ? Object.assign({}, state.itemDur) : {},
+      owned:Object.keys(state.owned).filter(function(k){ return state.owned[k]; }), itemDur: (state.itemDur && typeof state.itemDur === 'object') ? Object.assign({}, state.itemDur) : {}, itemFixCount: (state.itemFixCount && typeof state.itemFixCount === 'object') ? Object.assign({}, state.itemFixCount) : {},
       worn:Object.keys(state.worn).filter(function(k){ return state.worn[k]; }),
       careerXp:state.careerXp || 0, salaryStep:state.salaryStep || 0,
       certs:{ office:certLv('office'), cook:certLv('cook'), drive:certLv('drive') }, certStudyDay:state.certStudyDay || 0, certStudyCount:state.certStudyCount || 0,
@@ -12076,6 +12076,13 @@ function load(rawArg){
         if (!ITEM_WEAR[k]) return;
         const v = Number(d.itemDur[k]);
         if (isFinite(v)) s.itemDur[k] = Math.max(0, Math.min(100, Math.round(v)));
+      });
+    }
+    s.itemFixCount = {};
+    if (d.itemFixCount && typeof d.itemFixCount === 'object'){
+      Object.keys(d.itemFixCount).forEach(function(k){
+        const c = Number(d.itemFixCount[k]);
+        if (isFinite(c) && c > 0) s.itemFixCount[k] = Math.max(0, Math.min(5, Math.floor(c)));
       });
     }
     if (Array.isArray(d.worn)){
@@ -15966,17 +15973,22 @@ function finishActSession(now){
     const it = SHOP_ITEMS.find(function(x){ return x.id === as.iid; });
     const isNew = as.kind === 'itemNew';
     if (!it || !state.owned[it.id]){ updateUI(); save(); return; }
+    if (!isNew && itemFixCountOf(it.id) >= ITEM_MAX_FIX){ say(it.name + ' 已修满 5 次，这次没修成，请直接换新', 3000); updateUI(); save(); return; }
     const cost = isNew ? itemNewCost(it) : itemFixCost(it);
     spendMoney(cost);
     econAdd('spend', cost);
     ensureItemDur()[it.id] = isNew ? 100 : 80;
+    if (isNew){
+      if (!state.itemFixCount || typeof state.itemFixCount !== 'object') state.itemFixCount = {};
+      state.itemFixCount[it.id] = 0;
+    } else bumpItemFixCount(it.id);
     renderHouseDurBadge();
     if (typeof Music !== 'undefined' && Music && Music.sfx) Music.sfx('reward');
     const prevFO = FO; FO = [cx, cy];
     const q = P(state.cat.x, state.cat.y, 0.9);
     FO = prevFO;
     burst(q[0], q[1], 16, 150);
-    say(isNew ? ('🆕 ' + it.name + ' 已换新（耐久 100%）') : ('🔧 ' + it.name + ' 修好了（耐久 80%）'));
+    say(isNew ? ('🆕 ' + it.name + ' 已换新（耐久 100%，可重新维修 5 次）') : ('🔧 ' + it.name + ' 修好了（耐久 80% · 已修 ' + itemFixCountOf(it.id) + '/5 次' + (itemFixCountOf(it.id) >= ITEM_MAX_FIX ? '，下次需换新' : '') + '）'));
     uiFloatAt(innerWidth / 2, innerHeight * 0.38, (isNew ? '换新完成' : '修理完成') + ' · -' + cost + '💰', '#ffe08a');
     updateUI();
     save();
@@ -18879,6 +18891,16 @@ function brokenDurKey(){
   });
   return out.sort().join(',');
 }
+const ITEM_MAX_FIX = 5;
+function itemFixCountOf(id){
+  if (!state.itemFixCount || typeof state.itemFixCount !== 'object') return 0;
+  const n = Number(state.itemFixCount[id]);
+  return isFinite(n) ? Math.max(0, Math.min(ITEM_MAX_FIX, Math.floor(n))) : 0;
+}
+function bumpItemFixCount(id){
+  if (!state.itemFixCount || typeof state.itemFixCount !== 'object') state.itemFixCount = {};
+  state.itemFixCount[id] = itemFixCountOf(id) + 1;
+}
 function itemFixCost(it){
   return Math.max(4, Math.round(it.price * 0.22 * (itemEff('multimeter') ? 0.8 : 1)));
 }
@@ -18896,6 +18918,7 @@ function itemMaintain(id, mode){
   if (state.busy || state.asleep || state.phase !== 'play') return;
   if (state.work){ say('小禾正在上班，下班回来再修吧。'); return; }
   if (!isNew && itemDurOf(id) >= 80){ say('还不到八成旧，先不用修'); return; }
+  if (!isNew && itemFixCountOf(id) >= ITEM_MAX_FIX){ say(it.name + ' 已经修满 5 次了，零件老化只能换新', 3000); return; }
   if (typeof closePopCards === 'function') closePopCards('');
   if (viewFloor !== 0) switchSceneFloor(0, true);
   const ref = itemFixSpotOf(it);
@@ -18932,7 +18955,7 @@ function renderHouseDurBadge(){
 function renderItemFixSec(){
   const sec = document.getElementById('itemFixSec'), list = document.getElementById('itemFixList');
   if (!sec || !list) return;
-  const need = SHOP_ITEMS.filter(function(it){ return ITEM_WEAR[it.id] && state.owned[it.id] && itemDurOf(it.id) < 80; })
+  const need = SHOP_ITEMS.filter(function(it){ return ITEM_WEAR[it.id] && state.owned[it.id] && (itemDurOf(it.id) < 80 || itemFixCountOf(it.id) >= ITEM_MAX_FIX); })
     .sort(function(a, b){ return itemDurOf(a.id) - itemDurOf(b.id); });
   if (!need.length){
     if (sec.style.display !== 'none') sec.style.display = 'none';
@@ -18974,18 +18997,19 @@ function renderItemFixSec(){
     const it = need[i], row = rows[i], dur = itemDurOf(it.id);
     const bEl = row.querySelector('b'), iEl = row.querySelector('i'), bf = row.querySelector('.ifFix'), bn = row.querySelector('.ifNew');
     if (!bEl || !iEl || !bf || !bn) continue;
-    const nTxt = it.name, dTxt = dur <= 0 ? '已坏 · 加成暂停' : ('耐久 ' + dur + '%');
+    const fcnt = itemFixCountOf(it.id), maxed = fcnt >= ITEM_MAX_FIX;
+    const nTxt = it.name, dTxt = dur <= 0 ? ('已坏 · 修' + fcnt + '/5 · 需换新') : ('耐久 ' + dur + '% · 修' + fcnt + '/5');
     if (bEl.textContent !== nTxt) bEl.textContent = nTxt;
     if (iEl.textContent !== dTxt) iEl.textContent = dTxt;
     if (iEl.classList.contains('bad') !== (dur <= 0)) iEl.classList.toggle('bad', dur <= 0);
     const fc = itemFixCost(it), nc = itemNewCost(it);
-    const fTxt = '修 ' + fc + '💰', nTxt2 = '换新 ' + nc + '💰';
+    const fTxt = maxed ? '修满5次' : ('修 ' + fc + '💰'), nTxt2 = '换新 ' + nc + '💰';
     if (bf.textContent !== fTxt) bf.textContent = fTxt;
     if (bn.textContent !== nTxt2) bn.textContent = nTxt2;
-    const fDis = false, nDis = false;
-    if (bf.disabled !== fDis) bf.disabled = fDis;
-    if (bn.disabled !== nDis) bn.disabled = nDis;
-    const bfT = '花 ' + fc + ' 钱修理，耐久恢复到 80%', bnT = '旧件折价后花 ' + nc + ' 钱换全新（耐久 100%）';
+    if (bf.disabled !== maxed) bf.disabled = maxed;
+    if (bn.disabled !== false) bn.disabled = false;
+    const bfT = maxed ? '已修满 5 次不能再修，请点右侧换新' : ('花 ' + fc + ' 钱修理，耐久恢复到 80%（已修 ' + fcnt + '/5 次，最多修 5 次）');
+    const bnT = '旧件折价后花 ' + nc + ' 钱换全新（耐久 100%，重置可修 5 次）';
     if (bf.title !== bfT) bf.title = bfT;
     if (bn.title !== bnT) bn.title = bnT;
   }
