@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231j';
+  var BUILD = '20261231k';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2727,7 +2727,7 @@ input, textarea{
         <button id="homeCareBtn" type="button">🛡 保养</button>
       </div>
       <div class="lifeMini" id="lifeMini" role="status" aria-label="疲劳度">
-        <span class="lmLine"><em><span class="lmFatLbl">疲劳 </span><span id="lmFat">100</span><span class="lmFatMax">/100</span></em></span>
+        <span class="lmLine"><em><span class="lmFatLbl">疲劳 </span><span id="lmFat">100</span><span class="lmFatMax" id="lmFatMax">/110</span></em></span>
         <span class="lmBar"><i id="lmBar"></i></span>
       </div>
     </div>
@@ -8342,7 +8342,7 @@ function triggerUpperTouch(t){
   if (Cozy.warmDay !== state.day){ Cozy.warmDay = state.day; Cozy.warmCount = 0; }
   let gain = false;
   if (Cozy.warmCount < 6 && state.mood < 100){
-    Cozy.warmCount++; state.mood = Math.min(100, state.mood + 1); gain = true;
+    Cozy.warmCount++; state.mood = Math.min(statMax(), state.mood + 1); gain = true;
   }
   say(lineText + (gain ? ' 心情 +1' : ''), 2800);
   if (gain){
@@ -10266,7 +10266,7 @@ function buyHouse(){
   state.houseLoanDaily = offer.daily;
   state.houseBuyDay = state.day;
   state.housePaidDays = 0;
-  state.mood = Math.min(100, (state.mood || 0) + 6);
+  state.mood = Math.min(statMax(), (state.mood || 0) + 6);
   say('🏠 首付 ' + down + ' 💰 已买下自己的家！贷款 ' + offer.loan + ' 💰 分 ' + HOUSE_LOAN_DAYS + ' 天，每天自动还 ' + offer.daily + ' 💰 · 以后免房租', 4200);
   screenFlash('flash-gold');
   wfxAction('homeFix');
@@ -10388,14 +10388,18 @@ const EDU_STAGES = [
   { key:'master',   name:'在职硕士',   cost:920,  fee:9000,  lessons:28, reqLv:26, payStep:0.06, subStep:35, desc:'毕业后永久：工资再 +6% · 每天补贴再 +35💰' },
   { key:'doctor',   name:'在职博士',   cost:1280, fee:18000, lessons:36, reqLv:36, payStep:0.08, subStep:50, desc:'毕业后永久：工资再 +8% · 每天补贴再 +50💰' }
 ];
+const STAT_BASE_MAX = 110;
 const CAR_STAGES = [
-  { lv:1, icon:'🛵', name:'电动小电驴', cost:12800,  energySave:1, fatSave:0, payBonus:0,    desc:'上班精力消耗 -1' },
-  { lv:2, icon:'🚗', name:'家用小轿车', cost:52000,  energySave:3, fatSave:2, payBonus:0,    desc:'上班精力消耗 -3 · 恶劣天气通勤疲劳不再加' },
-  { lv:3, icon:'🚙', name:'城市SUV',    cost:138000, energySave:5, fatSave:2, payBonus:0.02, desc:'上班精力消耗 -5 · 通勤疲劳少 · 工资 +2%' },
-  { lv:4, icon:'🚌', name:'商务车',     cost:288000, energySave:7, fatSave:2, payBonus:0.05, desc:'上班精力消耗 -7 · 通勤疲劳少 · 工资 +5%' }
+  { lv:1, icon:'🛵', name:'电动小电驴', cost:12800,  energySave:1, fatSave:0, payBonus:0,    capAdd:10, statCap:120, desc:'上班精力消耗 -1 · 恶劣天气通勤疲劳减免 0 · 工资加成 +0%' },
+  { lv:2, icon:'🚗', name:'家用小轿车', cost:52000,  energySave:3, fatSave:2, payBonus:0,    capAdd:20, statCap:140, desc:'上班精力消耗 -3 · 恶劣天气通勤疲劳减免 2 · 工资加成 +0%' },
+  { lv:3, icon:'🚙', name:'城市SUV',    cost:138000, energySave:5, fatSave:2, payBonus:0.02, capAdd:30, statCap:170, desc:'上班精力消耗 -5 · 恶劣天气通勤疲劳减免 2 · 工资加成 +2%' },
+  { lv:4, icon:'🚌', name:'商务车',     cost:288000, energySave:7, fatSave:2, payBonus:0.05, capAdd:40, statCap:210, desc:'上班精力消耗 -7 · 恶劣天气通勤疲劳减免 2 · 工资加成 +5%' }
 ];
 function carLvNow(){ return Math.max(0, Math.min(CAR_STAGES.length, Math.floor(Number(state.carLv) || 0))); }
 function carCurInfo(){ const l = carLvNow(); return l > 0 ? CAR_STAGES[l - 1] : null; }
+// 五项主状态（饱食/心情/清洁/精力/疲劳）上限：基础 110，每换更好的车依次 +10/+20/+30/+40
+function statMaxFor(lv){ const l = Math.max(0, Math.min(CAR_STAGES.length, Math.floor(Number(lv) || 0))); return l > 0 ? CAR_STAGES[l - 1].statCap : STAT_BASE_MAX; }
+function statMax(){ return statMaxFor(state.carLv); }
 function carEnergySaveNow(){ const c = carCurInfo(); return c ? c.energySave : 0; }
 function carFatSaveNow(){ const c = carCurInfo(); return c ? c.fatSave : 0; }
 function carPayBonus(){ const c = carCurInfo(); return c ? c.payBonus : 0; }
@@ -10531,7 +10535,7 @@ function buyCarStage(){
   if (!canAffordCredit(diff)){ debtCapTip(); return false; }
   spendMoney(diff); econAdd('spend', diff);
   state.carLv = nx.lv;
-  say(nx.icon + ' 喜提' + nx.name + '！' + (prev ? '旧车置换补差价 -' + diff + '💰' : '全款 -' + diff + '💰') + ' · ' + nx.desc, 4600);
+  say(nx.icon + ' 喜提' + nx.name + '！' + (prev ? '旧车置换补差价 -' + diff + '💰' : '全款 -' + diff + '💰') + ' · 五项状态上限升至 ' + nx.statCap + '（+' + nx.capAdd + '）', 4600);
   Music.sfx('reward');
   if (typeof wfxAction === 'function') wfxAction('reward');
   if (typeof uiConfetti === 'function') uiConfetti(20);
@@ -10546,18 +10550,20 @@ function renderCarCard(){
   const tEl = document.getElementById('bkCarTitle'), pEl = document.getElementById('bkCarPrice'),
         sEl = document.getElementById('bkCarSub'), bEl = document.getElementById('bkCarBtn'), fEl = document.getElementById('bkCarBarFill');
   const have = bankHaveNow();
+  const curCap = statMax();
   if (!nx){
     if (tEl) tEl.textContent = cur.icon + ' 已拥有 ' + cur.name;
     if (pEl) pEl.textContent = '顶配 ✓';
-    if (sEl) sEl.textContent = '当前效果：' + cur.desc + ' · 通勤上班轻松多了。';
+    if (sEl) sEl.textContent = '当前全数值：饱食/心情/清洁/精力/疲劳上限 ' + curCap + ' · 上班精力耗 -' + cur.energySave + ' · 通勤疲劳减免 ' + cur.fatSave + ' · 工资 +' + Math.round(cur.payBonus * 100) + '%';
     if (fEl) fEl.style.width = '100%';
     if (bEl){ bEl.disabled = true; bEl.textContent = '已是最新座驾 ✓'; }
     return;
   }
   const prevCost = cur ? cur.cost : 0, diff = nx.cost - prevCost;
+  const upDiff = nx.statCap - curCap;
   if (tEl) tEl.textContent = (cur ? cur.icon + ' 当前：' + cur.name : '🛵 买车代步');
   if (pEl) pEl.textContent = nx.name + ' 值 ' + nx.cost + '💰';
-  if (sEl) sEl.textContent = (cur ? ('置换补差价 ' + diff + '💰（原值抵 ' + prevCost + '）') : ('价格 ' + diff + '💰')) + ' · 换后：' + nx.desc;
+  if (sEl) sEl.textContent = (cur ? ('补差价 ' + diff + '💰 · ') : ('价格 ' + diff + '💰 · ')) + '换后：五项状态上限 ' + nx.statCap + '（+' + upDiff + '）· 上班精力耗 -' + nx.energySave + ' · 通勤疲劳减免 ' + nx.fatSave + ' · 工资 +' + Math.round(nx.payBonus * 100) + '%';
   if (fEl) fEl.style.width = Math.min(100, Math.round(have / diff * 100)) + '%';
   if (bEl){
     const canPayCar = canAffordCredit(diff);
@@ -10991,7 +10997,7 @@ function addTalent(id){
 // ---------- 真实生活节奏：工作日 / 周末 / 疲劳与休息 ----------
 const WORK_FATIGUE_LIMIT = 60;
 const FATIGUE_MIN_OK = 100 - WORK_FATIGUE_LIMIT;
-function fatigueNow(){ return Math.max(0, Math.min(100, Math.round(typeof state.fatigue === 'number' && isFinite(state.fatigue) ? state.fatigue : 100))); }
+function fatigueNow(){ return Math.max(0, Math.min(statMax(), Math.round(typeof state.fatigue === 'number' && isFinite(state.fatigue) ? state.fatigue : statMax()))); }
 function fatigueTooLow(){ return fatigueNow() <= FATIGUE_MIN_OK; }
 const WEEK_FULL_BONUS = 200;
 const WEEKDAY_NAMES = ['周一','周二','周三','周四','周五','周六','周日'];
@@ -11026,7 +11032,7 @@ function ensureWeekStats(){
 }
 function restoreFatigue(n){
   const before = fatigueNow();
-  state.fatigue = Math.min(100, before + Math.max(0, Math.round(Number(n) || 0)));
+  state.fatigue = Math.min(statMax(), before + Math.max(0, Math.round(Number(n) || 0)));
   return state.fatigue - before;
 }
 function drainFatigue(n){
@@ -11164,7 +11170,7 @@ function rollWorkLuck(j){
   return 'normal';
 }
 function fatigueStateLabel(f){
-  f = Math.max(0, Math.min(100, Math.round(typeof f === 'number' ? f : fatigueNow())));
+  f = Math.max(0, Math.min(statMax(), Math.round(typeof f === 'number' ? f : fatigueNow())));
   if (f <= 15) return '非常疲劳，该休息了';
   if (f <= FATIGUE_MIN_OK) return '太累了，先休息';
   if (f <= 45) return '过劳，免疫力下降';
@@ -11236,12 +11242,14 @@ function updateLifeMini(){
   const low = f <= FATIGUE_MIN_OK;
   const ft = document.getElementById('lmFat');
   if (ft && ft.textContent !== String(f)) ft.textContent = f;
-  const bar = document.getElementById('lmBar');
-  if (bar && bar.style.width !== f + '%') bar.style.width = f + '%';
+  const bar = document.getElementById('lmBar'), fMax = statMax(), fPct = Math.min(100, Math.round(f / fMax * 1000) / 10) + '%';
+  if (bar && bar.style.width !== fPct) bar.style.width = fPct;
+  const fmEl = document.getElementById('lmFatMax');
+  if (fmEl && fmEl.textContent !== '/' + fMax) fmEl.textContent = '/' + fMax;
   el.classList.toggle('high', low);
-  const tTitle = '疲劳 ' + f + '/100' + (low ? ' · 疲劳余量偏低，注意睡觉休息' : '');
+  const tTitle = '疲劳 ' + f + '/' + fMax + (low ? ' · 疲劳余量偏低，注意睡觉休息' : '');
   if (el.title !== tTitle) el.title = tTitle;
-  const tAria = '疲劳度 ' + f + '/100';
+  const tAria = '疲劳度 ' + f + '/' + fMax;
   if (el.getAttribute('aria-label') !== tAria) el.setAttribute('aria-label', tAria);
 }
 function startWork(id){
@@ -11250,7 +11258,7 @@ function startWork(id){
   const j = JOB_DEFS.find(function(x){return x.id===id;});
   if (!j || state.work || !jobUnlocked(j).ok) return false;
   if (isWeekend()){ say('今天是' + weekdayName() + '，周末不上班。'); return false; }
-  if (fatigueTooLow()){ say('疲劳只剩 ' + fatigueNow() + '/100，先休息恢复。'); return false; }
+  if (fatigueTooLow()){ say('疲劳只剩 ' + fatigueNow() + '/' + statMax() + '，先休息恢复。'); return false; }
   if ((state.satiety || 0) < 20){ say('小禾太饿了，先吃饭再上班。', 3000); return false; }
   if (state.workDay !== state.day){ state.workDay = state.day; state.workCount = 0; }
   if (state.workCount >= workLimit()){ say('今天班次已上完，明天再来。', 2800); return false; }
@@ -11371,11 +11379,11 @@ function claimWork(){
   let moodDelta = 0;
   if (luck === 'great') moodDelta = sickAtWork ? 0 : lk.moodAtClaim;
   else moodDelta = -(baseMoodCost + (luck === 'rough' ? 3 - (itemEff('memoBoard') ? 2 : 0) : 0) + (sickAtWork ? 2 : 0));
-  state.mood = Math.min(100, Math.max(0, (state.mood || 0) + moodDelta));
+  state.mood = Math.min(statMax(), Math.max(0, (state.mood || 0) + moodDelta));
   const hunger = Math.max(0, j.hunger || 0);
   const dirt = Math.max(0, j.dirt || 0);
-  state.satiety = Math.max(0, Math.min(100, (state.satiety || 0) - hunger));
-  state.clean = Math.max(0, Math.min(100, (state.clean || 0) - dirt));
+  state.satiety = Math.max(0, Math.min(statMax(), (state.satiety || 0) - hunger));
+  state.clean = Math.max(0, Math.min(statMax(), (state.clean || 0) - dirt));
   if (j.id === 'longNight' || j.nightShift) state.lastNightShiftDay = state.day;
   state.work = null;
   // 下班后走 30 分钟通勤回家，再进入午餐/晚餐或晚间生活
@@ -11781,7 +11789,7 @@ const LOW_STAT_KEYS = ['satiety', 'clean', 'mood', 'energy', 'fatigue'];
 const LOW_STAT_TO_ILL = { satiety:'gastro', clean:'skin', mood:'blues', energy:'neura', fatigue:'overwork' };
 function freshLowDur(){ return { satiety:0, clean:0, mood:0, energy:0, fatigue:0, all:0 }; }
 function isValidIllKind(k){ return !!(k && Object.prototype.hasOwnProperty.call(ILLNESS_INFO, k)); }
-function lowStatVal(k){ return k === 'fatigue' ? fatigueNow() : Math.max(0, Math.min(100, Math.round(Number(state[k]) || 0))); }
+function lowStatVal(k){ return k === 'fatigue' ? fatigueNow() : Math.max(0, Math.min(statMax(), Math.round(Number(state[k]) || 0))); }
 function ensureLowDur(){
   if (!state.lowDur || typeof state.lowDur !== 'object') state.lowDur = freshLowDur();
   return state.lowDur;
@@ -12013,9 +12021,10 @@ function load(rawArg){
     s.day = num(s.day, 1, 999999, 1);
     s.ap = num(s.ap, 0, 5, 0);
     s.fish = Math.max(-5000, num(s.fish, -5000, 1e13, 0));
+  s.carLv = num(d.carLv, 0, CAR_STAGES.length, 0);
     ['satiety','mood','clean','energy'].forEach(function(k){
       const v = (typeof s[k] === 'number' && isFinite(s[k])) ? s[k] : 70;
-      s[k] = Math.max(0, Math.min(100, v));
+      s[k] = Math.max(0, Math.min(statMaxFor(s.carLv), v));
     });
     s.growth = Math.max(0, Math.min(140, isFinite(s.growth) ? s.growth : 0));
     s.level = Math.min(1000000, Math.max(1, Math.floor(Number(s.level) || 1)));
@@ -12165,8 +12174,7 @@ function load(rawArg){
     s.reviewScore = num(d.reviewScore, 0, SALARY_REVIEW_EVERY * 2, 0);
     s.homeLevel = num(d.homeLevel, 1, HOME_LEVELS.length, 1);
     s.villaLevel = num(d.villaLevel, 0, VILLA_STAGES.length, 0);
-    s.carLv = num(d.carLv, 0, CAR_STAGES.length, 0);
-    s.edu = { stage:0, cnt:0 };
+      s.edu = { stage:0, cnt:0 };
     if (d.edu && typeof d.edu === 'object'){
       s.edu.stage = num(d.edu.stage, 0, EDU_STAGES.length, 0);
       s.edu.cnt = num(d.edu.cnt, 0, 100, 0);
@@ -12182,7 +12190,8 @@ function load(rawArg){
     s.homeCareDay = num(d.homeCareDay, 0, 99999999, 0);
     if (s.homeCareDay !== s.day) s.homeCareDay = 0;
     s.houseWear = (typeof d.houseWear === 'number' && isFinite(d.houseWear)) ? Math.max(0, Math.min(40, Math.round(d.houseWear * 100) / 100)) : 0;
-    s.fatigue = d.fatV2 === 1 ? num(d.fatigue, 0, 100, 100) : (100 - num(d.fatigue, 0, 100, 0));
+    s.fatigue = d.fatV2 === 1 ? num(d.fatigue, 0, statMaxFor(s.carLv), statMaxFor(s.carLv)) : (100 - num(d.fatigue, 0, 100, 0));
+  s.fatigue = Math.max(0, Math.min(statMaxFor(s.carLv), s.fatigue));
     s.workStreak = num(d.workStreak, 0, 999, 0);
     s.restDays = num(d.restDays, 0, 99999999, 0);
     s.lastNightShiftDay = num(d.lastNightShiftDay, 0, 99999999, 0);
@@ -15617,9 +15626,9 @@ function setBar(name, v){
     if (!vEl || !bEl) return;
     c = _barEls[name] = { vEl:vEl, bEl:bEl, host:vEl.closest('.st'), w:'', bg:'' };
   }
-  const n = Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
+  const n = Math.max(0, Math.min(statMax(), Math.round(Number(v) || 0)));
   softText(c.vEl, n);
-  const wTxt = n + '%';
+  const wTxt = Math.min(100, Math.round(n / statMax() * 1000) / 10) + '%';
   if (c.w !== wTxt){ c.w = wTxt; c.bEl.style.width = wTxt; }
   const cKey = name + ':' + n;
   let base = _barColorCache[cKey];
@@ -15665,7 +15674,7 @@ function updateUI(){
   setBar('Mood', state.mood);
   setBar('Clean', state.clean);
   setBar('Energy', state.energy);
-  const stCl = function(x){ return Math.max(0, Math.min(100, Math.round(Number(x) || 0))); };
+  const stCl = function(x){ return Math.max(0, Math.min(statMax(), Math.round(Number(x) || 0))); };
   const uiNow = {
     Satiety:stCl(state.satiety), Mood:stCl(state.mood),
     Clean:stCl(state.clean), Energy:stCl(state.energy),
@@ -15785,7 +15794,7 @@ function applyEff(eff){
       else if (amt > 0){ state.fish += amt; econAdd('income', amt); }
     }
     else if (EFF_STAT_KEYS[k] && typeof state[k] === 'number'){
-      state[k] = Math.max(0, Math.min(100, state[k] + v));
+      state[k] = Math.max(0, Math.min(statMax(), state[k] + v));
     }
   }
 }
@@ -16662,8 +16671,8 @@ function applyDailyActResult(kind, d){
       const bSat = state.satiety || 0, bEn = state.energy || 0;
       spendMoney(cost);
       econAdd('spend', cost);
-      state.satiety = Math.min(100, state.satiety + fd.satiety);
-      state.energy = Math.min(100, state.energy + fd.energy);
+      state.satiety = Math.min(statMax(), state.satiety + fd.satiety);
+      state.energy = Math.min(statMax(), state.energy + fd.energy);
       spendAp(1, 25);
       recordAction();
       const rSat = state.satiety - bSat, rEn = state.energy - bEn;
@@ -16673,8 +16682,8 @@ function applyDailyActResult(kind, d){
   } else if (kind === 'play'){
     const pd = d.fx || playDeltaNow();
     const bMood = state.mood || 0, bEn = state.energy || 0, bClean = state.clean || 0, bSat = state.satiety || 0, bFat = fatigueNow();
-    state.mood = Math.min(100, state.mood + pd.mood);
-    state.energy = Math.min(100, state.energy + pd.energy);
+    state.mood = Math.min(statMax(), state.mood + pd.mood);
+    state.energy = Math.min(statMax(), state.energy + pd.energy);
     restoreFatigue(pd.fatigue);
     state.clean = Math.max(0, state.clean - pd.clean);
     state.satiety = Math.max(0, state.satiety - pd.satiety);
@@ -16687,8 +16696,8 @@ function applyDailyActResult(kind, d){
   } else if (kind === 'wash'){
     const wd = d.fx || washDeltaNow();
     const bClean = state.clean || 0, bEn = state.energy || 0, bSat = state.satiety || 0, bFat = fatigueNow();
-    state.clean = Math.min(100, state.clean + wd.clean);
-    state.energy = Math.min(100, state.energy + wd.energy);
+    state.clean = Math.min(statMax(), state.clean + wd.clean);
+    state.energy = Math.min(statMax(), state.energy + wd.energy);
     restoreFatigue(wd.fatigue);
     state.satiety = Math.max(0, state.satiety - wd.satiety);
     spendAp(1, 20);
@@ -16868,9 +16877,9 @@ function runSleepDayBreak(seq, sleepClock){
       }
     }
     const nightFullRest = nightRest || !!state.illness;
-    state.energy = Math.min(100, Math.max(0, state.energy + (nightFullRest ? 58 : 34) + (hi.sleepEnergy || 0) + (vinfo.sleepEnergy || 0) + (state.houseOwned ? HOUSE_FX.sleepEnergy : 0) + (state.worn.sleepCap ? 12 : 0) + (itemEff('softBed') ? 8 : 0) + (itemEff('electricBlanket') ? 6 : 0) + (itemEff('wallClock') ? 3 : 0) + (itemEff('coffeeMaker') ? 6 : 0) + (itemEff('nightstand') ? 3 : 0) + (itemEff('curtain') ? 4 : 0) + (rested ? 8 : 0) + (newWeekend ? 6 : 0) + (earlySleep ? 3 : 0) - (nightShift ? 6 : 0) - (nightStorm ? 2 : 0) - (sick ? sick.e : 0) - (homeFx.energy || 0) - (daytimeNap ? 8 : 0)));
-    state.satiety = Math.min(100, Math.max(0, state.satiety - Math.max(0, 33 + (sick ? sick.s : 0) - (vinfo.satietySave || 0))) + (itemEff('feeder') ? 12 : 0) + (itemEff('waterFountain') ? 8 : 0) + (itemEff('waterPurifier') ? 6 : 0));
-    state.clean = Math.min(100, Math.max(0, state.clean - Math.max(5, 22 - (state.talents.clean || 0) * 2 - (itemEff('airPurifier') ? 4 : 0) - (itemEff('shoeRack') ? 2 : 0) - (itemEff('coatRack') ? 2 : 0) - (itemEff('dishwasher') ? 5 : 0) - (itemEff('floorWasher') ? 6 : 0)) - (homeFx.clean || 0)) + (itemEff('diffuser') ? 6 : 0) + (itemEff('robotVacuum') ? 8 : 0) + (itemEff('miniWasher') ? 5 : 0) + (itemEff('dryer') ? 5 : 0) + (hi.sleepClean || 0) + (vinfo.sleepClean || 0));
+    state.energy = Math.min(statMax(), Math.max(0, state.energy + (nightFullRest ? 58 : 34) + (hi.sleepEnergy || 0) + (vinfo.sleepEnergy || 0) + (state.houseOwned ? HOUSE_FX.sleepEnergy : 0) + (state.worn.sleepCap ? 12 : 0) + (itemEff('softBed') ? 8 : 0) + (itemEff('electricBlanket') ? 6 : 0) + (itemEff('wallClock') ? 3 : 0) + (itemEff('coffeeMaker') ? 6 : 0) + (itemEff('nightstand') ? 3 : 0) + (itemEff('curtain') ? 4 : 0) + (rested ? 8 : 0) + (newWeekend ? 6 : 0) + (earlySleep ? 3 : 0) - (nightShift ? 6 : 0) - (nightStorm ? 2 : 0) - (sick ? sick.e : 0) - (homeFx.energy || 0) - (daytimeNap ? 8 : 0)));
+    state.satiety = Math.min(statMax(), Math.max(0, state.satiety - Math.max(0, 33 + (sick ? sick.s : 0) - (vinfo.satietySave || 0))) + (itemEff('feeder') ? 12 : 0) + (itemEff('waterFountain') ? 8 : 0) + (itemEff('waterPurifier') ? 6 : 0));
+    state.clean = Math.min(statMax(), Math.max(0, state.clean - Math.max(5, 22 - (state.talents.clean || 0) * 2 - (itemEff('airPurifier') ? 4 : 0) - (itemEff('shoeRack') ? 2 : 0) - (itemEff('coatRack') ? 2 : 0) - (itemEff('dishwasher') ? 5 : 0) - (itemEff('floorWasher') ? 6 : 0)) - (homeFx.clean || 0)) + (itemEff('diffuser') ? 6 : 0) + (itemEff('robotVacuum') ? 8 : 0) + (itemEff('miniWasher') ? 5 : 0) + (itemEff('dryer') ? 5 : 0) + (hi.sleepClean || 0) + (vinfo.sleepClean || 0));
     let loss = 6 - (state.worn.scarf ? 4 : 0) - (itemEff('frame') ? 4 : 0) - (itemEff('fan') ? 3 : 0);
     if (state.satiety <= 0) loss += 18;
     if (state.clean <= 0) loss += 12;
@@ -16885,7 +16894,7 @@ function runSleepDayBreak(seq, sleepClock){
     if (state.houseOwned) loss -= HOUSE_FX.moodSave;
     if (itemEff('telescope')) loss -= floorUnlocked(3) ? 8 : 4;
     state.mood = Math.max(0, state.mood - Math.max(2, loss));
-    if (itemEff('bedding')) state.mood = Math.min(100, state.mood + 3);
+    if (itemEff('bedding')) state.mood = Math.min(statMax(), state.mood + 3);
     // 睡眠恢复疲劳：休息日 / 周末恢复更多，生病、夜班或房屋受损后恢复减慢
     let fatCut = 28 + (hi.sleepEnergy || 0) + (vinfo.fatigue || 0) + (state.worn.sleepCap ? 6 : 0) + (itemEff('nightLight') ? 4 : 0) + (itemEff('coffeeMaker') ? 3 : 0) + (itemEff('massageGun') ? 6 : 0) + (itemEff('deskChair') ? 4 : 0) + (itemEff('footSpa') ? 5 : 0) + (itemEff('acUnit') ? 8 : 0) + (itemEff('massageChair') ? 8 : 0);
     if (rested) fatCut += 12;
@@ -17708,8 +17717,8 @@ function applyMedCareResult(d){
   }
   econAdd('spend', paid);
   state.illness.care = 'med';
-  state.energy = Math.min(100, state.energy + 6);
-  state.mood = Math.min(100, state.mood + 5);
+  state.energy = Math.min(statMax(), state.energy + 6);
+  state.mood = Math.min(statMax(), state.mood + 5);
   const q = P(state.cat.x, state.cat.y, 1.15);
   burst(q[0], q[1], 18, 190);
   wfxAction('heal');
@@ -17734,11 +17743,11 @@ function applyHospitalCareResult(d){
     state.illness.days = Math.max(0, state.illness.days - 1);
   }
   // 输液补水急救后身体指标立刻有所回升，但仍需回家睡觉彻底恢复
-  state.energy = Math.min(100, state.energy + 20);
+  state.energy = Math.min(statMax(), state.energy + 20);
   restoreFatigue(28);
-  state.satiety = Math.min(100, state.satiety + 14);
-  state.mood = Math.min(100, state.mood + 12);
-  state.clean = Math.min(100, state.clean + 8);
+  state.satiety = Math.min(statMax(), state.satiety + 14);
+  state.mood = Math.min(statMax(), state.mood + 12);
+  state.clean = Math.min(statMax(), state.clean + 8);
   if (viewFloor !== 0) switchSceneFloor(0, true);
   const q = P(state.cat.x, state.cat.y, 1.2);
   burst(q[0], q[1], 22, 200);
@@ -18064,7 +18073,7 @@ function holdVillaBanquet(i){
   spendMoney(b.cost);
   econAdd('spend', b.cost);
   state.villaBanquetDay = state.day;
-  if (b.mood) state.mood = Math.min(100, state.mood + b.mood);
+  if (b.mood) state.mood = Math.min(statMax(), state.mood + b.mood);
   if (b.favor) state.neighborFavor = Math.max(0, Math.min(100, (state.neighborFavor || 0) + b.favor));
   if (b.xp) addXp(b.xp);
   const pNotes = progressFeedback(true);
@@ -18351,14 +18360,15 @@ function renderWork(animateList){
   document.getElementById('lifeDay').textContent = '📅 ' + weekdayName() + ' · ' + fmtClock(currentClockMinutes());
   document.getElementById('lifeState').textContent = ls.short;
   const fbar = document.getElementById('lifeFatigueBar');
-  fbar.style.width = fat + '%';
+  fbar.style.width = Math.min(100, Math.round(fat / statMax() * 1000) / 10) + '%';
   fbar.classList.toggle('high', fat <= FATIGUE_MIN_OK);
   let lifeSubText;
   const nightToday = nightShiftToday();
-  if (working || weekend) lifeSubText = '疲劳 ' + fat + '/100';
-  else if (sickNow) lifeSubText = '疲劳 ' + fat + '/100 · ' + sickInfo.name + '中 · 带病上班效率 ' + sickPct + '%';
-  else if (fat <= FATIGUE_MIN_OK) lifeSubText = '疲劳 ' + fat + '/100 · 太累了，先休息一天' + (nightToday ? ' · 夜班恢复慢' : '');
-  else lifeSubText = '疲劳 ' + fat + '/100 · ' + fatigueStateLabel(fat) + (nightToday ? ' · 夜班恢复慢' : ((state.satiety || 0) < 30 ? ' · 没吃饱易生病' : ((state.workStreak || 0) >= 3 ? ' · 连上 ' + state.workStreak + ' 天' : '')));
+  const fCapS = '/' + statMax();
+  if (working || weekend) lifeSubText = '疲劳 ' + fat + fCapS;
+  else if (sickNow) lifeSubText = '疲劳 ' + fat + fCapS + ' · ' + sickInfo.name + '中 · 带病上班效率 ' + sickPct + '%';
+  else if (fat <= FATIGUE_MIN_OK) lifeSubText = '疲劳 ' + fat + fCapS + ' · 太累了，先休息一天' + (nightToday ? ' · 夜班恢复慢' : '');
+  else lifeSubText = '疲劳 ' + fat + fCapS + ' · ' + fatigueStateLabel(fat) + (nightToday ? ' · 夜班恢复慢' : ((state.satiety || 0) < 30 ? ' · 没吃饱易生病' : ((state.workStreak || 0) >= 3 ? ' · 连上 ' + state.workStreak + ' 天' : '')));
   document.getElementById('lifeSub').textContent = lifeSubText;
   const lifeWk = document.getElementById('lifeWeek');
   if (lifeWk) lifeWk.textContent = lifeWeekSummaryText();
@@ -18803,7 +18813,7 @@ function resolveRaid(kind){
   if (kind === 'neighbor' && (state.neighborFavor || 0) >= RAID_FAVOR_NEED){
     state.neighborFavor = Math.max(0, state.neighborFavor - 4);
     state.raidCaught = (state.raidCaught || 0) + 1;
-    state.mood = Math.min(100, state.mood + 3);
+    state.mood = Math.min(statMax(), state.mood + 3);
     commit('neighbor');
     msg = '👵 林阿姨拎着扫帚赶过去，陌生男人灰溜溜地跑了，小禾的小屋保住了！';
     ribbon = '👵 林阿姨帮忙赶走小偷 · 好感 -4';
@@ -18813,7 +18823,7 @@ function resolveRaid(kind){
       state.fish += bonus;
       econAdd('income', bonus);
       state.raidCaught = (state.raidCaught || 0) + 1;
-      state.mood = Math.min(100, state.mood + 4);
+      state.mood = Math.min(statMax(), state.mood + 4);
       commit(kind === 'offline' ? 'cam_saved' : (kind === 'timeout' ? 'cam_alarm' : 'cam_caught'));
       if (kind === 'timeout'){
         msg = '📹 门口监控自动发出警报，小偷吓得丢下工具就跑，还拍到了正脸 · 社区奖励 +' + bonus + '💰';
@@ -18827,14 +18837,14 @@ function resolveRaid(kind){
       }
     } else if (kind === 'shout' && Math.random() < raidShoutRate()){
       state.raidCaught = (state.raidCaught || 0) + 1;
-      state.mood = Math.min(100, state.mood + 3);
+      state.mood = Math.min(statMax(), state.mood + 3);
       commit('shout_ok');
       msg = '📱 你隔着手机大喊「已经报警了！」，门外的人转身就跑，小屋安然无恙。';
       ribbon = '📱 一声喝退小偷';
     } else if (kind === 'offline' && (state.neighborFavor || 0) >= 12){
       state.neighborFavor = Math.max(0, state.neighborFavor - 5);
       state.raidCaught = (state.raidCaught || 0) + 1;
-      state.mood = Math.min(100, state.mood + 2);
+      state.mood = Math.min(statMax(), state.mood + 2);
       commit('neighbor_off');
       msg = '👵 林阿姨看见有陌生人在门口转悠，出来问了两句，小偷没敢下手。';
       ribbon = '👵 林阿姨又帮了大忙 · 好感 -5';
@@ -19533,7 +19543,7 @@ function triggerSceneTouch(t){
   if (Cozy.warmDay !== state.day){ Cozy.warmDay = state.day; Cozy.warmCount = 0; }
   let gain = false;
   if (Cozy.warmCount < 6 && state.mood < 100){
-    Cozy.warmCount++; state.mood = Math.min(100, state.mood + 1); gain = true;
+    Cozy.warmCount++; state.mood = Math.min(statMax(), state.mood + 1); gain = true;
   }
   say(line + (gain ? ' 心情 +1' : ''), 2600);
   if (gain){
