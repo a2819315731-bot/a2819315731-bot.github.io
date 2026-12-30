@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231g';
+  var BUILD = '20261231h';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -17559,6 +17559,7 @@ function doHomeCare(btn){
   return true;
 }
 function openSick(){
+  if (state.busy && !state.actSession) state.busy = false;
   if (state.phase !== 'play' || !state.illness || state.busy || state.asleep) return;
   if (isBlocked()) return;
   const info = illnessInfo();
@@ -17622,15 +17623,41 @@ function hospCostNow(info){
 function isSickActionBlocked(){
   return !!(state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || document.querySelector('.mask.show:not(#sickMask)'));
 }
-function medCareStart(){
-  if (state.phase !== 'play' || state.busy || state.asleep || isSickActionBlocked()) return false;
-  if (!state.illness) return false;
-  if (state.work){
-    say(Date.now() >= state.work.end ? '小禾已下班，先领工资再吃药休息。' : '小禾还在上班，先下班或提前下班再吃药休息。', 3200);
-    return false;
+// 生病请假离岗去治病：已到下班点先领薪，未到下班点提前结束本班（保留已睡觉/忙碌检查在外层做）
+function leaveWorkForTreatment(){
+  if (!state.work) return false;
+  let msg = '';
+  if (Date.now() >= state.work.end && claimWork()){
+    msg = '小禾已下班，刚领了工资，马上安心治病';
+  } else {
+    const w = state.work;
+    if (w.raid && !w.raid.resolved) resolveRaid('left');
+    state.work = null;
+    catPinHere(500);
+    msg = '小禾身体不舒服，先请假下班了（本班提前结束未结工资）';
   }
+  renderWork(); updateUI(); save();
+  say(msg + '…', 3000);
+  return true;
+}
+function medCareStart(){
+  if (state.busy && !state.actSession) state.busy = false;
+  if (state.phase !== 'play' || state.asleep || isSickActionBlocked()) return false;
+  if (state.busy){ say('小禾正在忙手头的事，做完这一刻就去治病', 2600); return false; }
+  if (!state.illness) return false;
   const info = illnessInfo(), care = state.illness.care || 'none';
   if (care !== 'none'){
+    if (state.work){
+      if (Date.now() >= state.work.end && claimWork()){
+        closeSick();
+        say('先领了下班工资，回家睡觉静养康复', 3000);
+        doSleep();
+        return true;
+      }
+      closeSick();
+      say('药已经吃过了，先下班领工资再点「睡觉」静养就能康复', 3200);
+      return true;
+    }
     closeSick();
     say('药已经吃过了，现在去睡一觉好好休息就能康复', 3200);
     doSleep();
@@ -17639,6 +17666,7 @@ function medCareStart(){
   if (info.severe){ say('重度虚脱普通药没用，快去医院输液治疗！', 3200); return false; }
   const cost = medCostNow(info);
   if (!canAffordCredit(cost)){ debtCapTip(); return false; }
+  leaveWorkForTreatment();
   const spot = findStandNear(EAT_SPOT[0], EAT_SPOT[1]);
   closeSick();
   startActSession({
@@ -17650,14 +17678,13 @@ function medCareStart(){
 }
 function buyMedicine(){ return medCareStart(); }
 function hospitalCareStart(){
-  if (state.phase !== 'play' || state.busy || state.asleep || isSickActionBlocked()) return false;
+  if (state.busy && !state.actSession) state.busy = false;
+  if (state.phase !== 'play' || state.asleep || isSickActionBlocked()) return false;
+  if (state.busy){ say('小禾正在忙手头的事，稍等再去医院', 2600); return false; }
   if (!state.illness) return false;
-  if (state.work){
-    say(Date.now() >= state.work.end ? '小禾已下班，先领工资再去医院。' : '小禾还在上班，先下班或提前下班再去医院。', 3200);
-    return false;
-  }
   const info = illnessInfo(), cost = hospCostNow(info);
   if (!canAffordCredit(cost)){ debtCapTip(); return false; }
+  leaveWorkForTreatment();
   const doorTarget = findStandNear(7.6, 1.8);
   closeSick();
   startActSession({
@@ -17723,10 +17750,19 @@ function applyHospitalCareResult(d){
 }
 document.getElementById('buyMed').addEventListener('click', buyMedicine);
 document.getElementById('goHospital').addEventListener('click', hospitalCareStart);
-document.getElementById('skipMed').addEventListener('click', function(){
+function dismissSick(){
   closeSick();
-  if (state.illness) say('治病要点左上角「' + illnessInfo().emoji + ' ' + illnessInfo().name + '」买药或去医院，再配合睡觉', 3600);
+  if (state.illness) say('治病可点左上角「' + illnessInfo().emoji + ' ' + illnessInfo().name + '」标签买药或去医院，上班时会自动请假去治', 3800);
   save();
+}
+document.getElementById('skipMed').addEventListener('click', dismissSick);
+document.getElementById('sickMask').addEventListener('click', function(e){ if (e.target === this) dismissSick(); });
+const sickChipBtn = document.getElementById('sickChip');
+if (sickChipBtn) sickChipBtn.addEventListener('click', function(){
+  if (state.phase !== 'play') return;
+  if (document.getElementById('sickMask').classList.contains('show')){ closeSick(); return; }
+  if (!state.illness) return;
+  openSick();
 });
 
 // ---------- 长期生活记录 ----------
