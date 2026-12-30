@@ -2704,6 +2704,7 @@ input, textarea{
       <div class="qPop bankPop" id="bankPop">
         <div class="huRow"><b id="bkTitle">🏦 银行存款</b><span id="bkRate">活期年化 2.00%</span></div>
         <div class="bkLine" id="bkLine">活期 0 💰 · 累计利息 0 💰</div>
+        <div class="bkLine" id="bkLastLine" style="color:#bfe9cf;font-size:9.8px">每天睡觉按活期余额结息 · 利率随行情浮动</div>
         <div class="bkBtns">
           <button class="qPopBtn bkBtn" type="button" data-bank="in1000">存 1000</button>
           <button class="qPopBtn bkBtn" type="button" data-bank="in10000">存 1 万</button>
@@ -3462,10 +3463,9 @@ function installCrispLineWidth(){
     });
     ctx.save = function(){ stk.push(a, b, c, d, rawLW); return oSave.call(ctx); };
     ctx.restore = function(){
-      if (stk.length >= 5){
-        const n = stk.length - 5;
-        a = stk[n]; b = stk[n+1]; c = stk[n+2]; d = stk[n+3]; rawLW = stk[n+4]; stk.length = n;
-      }
+      if (stk.length < 5) return; // 栈深保护：多余 restore 不再穿透弹掉外层舞台矩阵
+      const n = stk.length - 5;
+      a = stk[n]; b = stk[n+1]; c = stk[n+2]; d = stk[n+3]; rawLW = stk[n+4]; stk.length = n;
       return oRestore.call(ctx);
     };
     ctx.setTransform = function(m, b2, c2, d2, e2, f2){
@@ -10023,12 +10023,26 @@ function bankWave(day, salt){
 }
 function bankUnit(v){ return Math.max(0, Math.min(1, (v + 1) / 2)); }
 function bankStep(r){ return Math.round(r * 10000) / 10000; }
+function bankPolicyCycle(day){
+  // 政策利率松紧周期（约 75 天加息/降息交替）叠加慢波，确定性按天计算，读档同一天利率不变
+  return Math.sin(day * 0.084 + 0.6) * 0.62 + Math.sin(day * 0.031 + 1.9) * 0.38;
+}
 function bankRatesForDay(day){
   const d0 = Math.max(1, Math.floor(Number(day) || 1));
-  const demand = bankStep(0.015 + bankUnit(bankWave(d0, 1.7)) * 0.008);
-  const fix30 = bankStep(demand + 0.0035 + bankUnit(bankWave(d0, 5.3)) * 0.003);
-  const fix90 = bankStep(fix30 + 0.003 + bankUnit(bankWave(d0, 9.1)) * 0.003);
+  const cyc = bankPolicyCycle(d0);
+  const jit = bankWave(d0, 1.7) * 0.0013; // 每日市场资金面扰动
+  const w = (typeof weatherForDay === 'function') ? weatherForDay(d0) : '';
+  // 通胀与资金紧张（高温干旱、台风暴雨救灾资金需求大）推高短期利率
+  const tight = (w === 'heatwave') ? 0.0024 : (w === 'typhoon' || w === 'storm') ? 0.0012 : (w === 'snow') ? 0.0008 : 0;
+  const demand = bankStep(Math.max(0.012, Math.min(0.045, 0.0265 + cyc * 0.011 + jit + tight)));
+  const fix30 = bankStep(demand + 0.0055 + bankUnit(bankWave(d0, 5.3)) * 0.004);
+  const fix90 = bankStep(fix30 + 0.0045 + bankUnit(bankWave(d0, 9.1)) * 0.004);
   return { demand:demand, fix30:fix30, fix90:fix90 };
+}
+function bankFmt2(v){
+  const n = Number(v) || 0;
+  const fixed = (Math.round(n * 100) / 100).toFixed(2);
+  return fixed.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 function bankRatePct(r){ return (Math.round((Number(r) || 0) * 10000) / 100).toFixed(2) + '%'; }
 function bankFixedRateNow(){
@@ -10089,7 +10103,7 @@ function bankDeposit(amount){
   const real = Math.min(want, cash);
   state.fish -= real;
   state.bankSave = Math.round(((Number(state.bankSave) || 0) + real) * 10000) / 10000;
-  say('🏦 存入 ' + real + ' 💰 · 活期共 ' + bankSaveNow() + ' 💰（今日年化 ' + bankRatePct(bankRatesForDay(state.day).demand) + '）', 2600);
+  say('🏦 存入 ' + real + ' 💰 · 活期共 ' + bankFmt2(state.bankSave) + ' 💰（今日年化 ' + bankRatePct(bankRatesForDay(state.day).demand) + '）', 2800);
   Music.sfx('reward');
   updateUI(); save();
   return true;
@@ -10131,12 +10145,12 @@ function bankUnfix(){
   if (f <= 0) return false;
   const heldDays = Math.max(0, state.day - Math.floor(Number(state.bankFixedStart) || state.day));
   const demandRate = bankRatesForDay(state.day).demand;
-  const it = heldDays > 0 ? Math.round(f * demandRate * heldDays / 365) : 0;
+  const it = heldDays > 0 ? Math.round(f * demandRate * heldDays / 365 * 100) / 100 : 0;
   state.bankFixed = 0; state.bankFixedStart = 0; state.bankFixedTerm = 0; state.bankFixedRate = 0;
   state.bankSave = Math.round(((Number(state.bankSave) || 0) + f + it) * 10000) / 10000;
   if (it > 0) state.bankInterest = Math.round(((Number(state.bankInterest) || 0) + it) * 100) / 100;
   say(heldDays > 0
-    ? ('🏦 提前支取 ' + f + ' 💰 · 按当日活期利率计息 +' + it + ' 💰（已转回活期）')
+    ? ('🏦 提前支取 ' + f + ' 💰 · 按当日活期利率计息 +' + bankFmt2(it) + ' 💰（已转回活期）')
     : ('🏦 当天存入当天支取无利息 · ' + f + ' 💰 已转回活期'), 3200);
   Music.sfx('reward');
   updateUI(); save();
@@ -10199,15 +10213,31 @@ function renderBankPop(){
   if (pop.classList.contains('hasFixed') !== hasFixed) pop.classList.toggle('hasFixed', hasFixed);
   const rNow = bankRatesForDay(state.day);
   const rateEl = document.getElementById('bkRate');
-  const rateTxt = '活期年化 ' + bankRatePct(rNow.demand);
+  const rPrev = bankRatesForDay(Math.max(1, state.day - 1));
+  const dRate = Math.round((rNow.demand - rPrev.demand) * 10000);
+  const rateTxt = '活期年化 ' + bankRatePct(rNow.demand) + (dRate > 0 ? ' ↑' : (dRate < 0 ? ' ↓' : ''));
   if (rateEl && rateEl.textContent !== rateTxt) rateEl.textContent = rateTxt;
   const b30 = pop.querySelector('[data-bank="fix30"]'), b90 = pop.querySelector('[data-bank="fix90"]');
   const t30 = '全部存 30 天 · ' + bankRatePct(rNow.fix30), t90 = '全部存 90 天 · ' + bankRatePct(rNow.fix90);
   if (b30 && b30.textContent !== t30) b30.textContent = t30;
   if (b90 && b90.textContent !== t90) b90.textContent = t90;
   const lineEl = document.getElementById('bkLine');
-  const lineTxt = '活期 ' + bankSaveNow() + ' 💰 · 累计利息 ' + Math.floor(Number(state.bankInterest) || 0) + ' 💰';
+  const lineTxt = '活期 ' + bankFmt2(state.bankSave) + ' 💰 · 累计利息 +' + bankFmt2(state.bankInterest) + ' 💰';
   if (lineEl.textContent !== lineTxt) lineEl.textContent = lineTxt;
+  const lastLineEl = document.getElementById('bkLastLine');
+  if (lastLineEl){
+    let lTxt = '';
+    if (Number(state.bankLastIt) > 0){
+      lTxt = '昨日结息 +' + bankFmt2(state.bankLastIt) + ' 💰（年化 ' + bankRatePct(state.bankLastRate || rPrev.demand) + '）';
+      if (dRate > 0) lTxt += ' · 今日利率比昨天高';
+      else if (dRate < 0) lTxt += ' · 今日利率比昨天低';
+    } else if ((Number(state.bankSave) || 0) > 0){
+      lTxt = '每天睡觉按活期余额结息 · 预计日息约 +' + bankFmt2((Number(state.bankSave) || 0) * rNow.demand / 365) + ' 💰';
+    } else {
+      lTxt = '每天睡觉按活期余额结息 · 利率每日随行情涨跌';
+    }
+    if (lastLineEl.textContent !== lTxt) lastLineEl.textContent = lTxt;
+  }
   const fixTxtEl = document.getElementById('bkFixedTxt');
   let fixTxt = '定期：暂无 · 存入即锁定当日利率';
   if (hasFixed){
@@ -11540,28 +11570,28 @@ const DISASTER_EVENTS = [
   { emoji:'💨', kind:'人为', fx:'gas', title:'厨房燃气泄漏', desc:'一股刺鼻的气味飘了出来，气味熏得小禾直咳嗽，不敢多待。',
     a:{ label:'关阀开窗、检查灶台', tip:'精力 -6 · 心情 -4 · 清洁 -5', eff:{ energy:-6, mood:-4, clean:-5 }, msg:'你关掉阀门打开所有窗户，确认没有明火后才松了一口气。' },
     b:{ label:'先到楼下空旷处报警', tip:'心情 -7 · 精力 -4 · 钱 -40', eff:{ mood:-7, energy:-4, fish:-40 }, msg:'你在楼下等来了检修人员，虽然折腾半天，但平安无事。' } },
-  { id:'snowRoof', emoji:'🌨️', kind:'自然', fx:'hail', title:'积雪压裂屋檐', desc:'屋檐上的积雪越压越厚，瓦片咯吱作响，碎雪和冰块一起往下掉。',
+  { id:'snowRoof', emoji:'🌨️', kind:'自然', fx:'snow', title:'积雪压裂屋檐', desc:'屋檐上的积雪越压越厚，瓦片咯吱作响，碎雪和冰块一起往下掉。',
     a:{ label:'扫雪、加固屋檐', tip:'精力 -8 · 清洁 -5', eff:{ energy:-8, clean:-5 }, dmg:{ roof:1 }, msg:'你顶着冷风清掉积雪、垫好屋檐，还是有一角瓦片松动。' },
     b:{ label:'先躲进里屋避险', tip:'心情 -5 · 精力 -3 · 钱 -25', eff:{ mood:-5, energy:-3, fish:-25 }, dmg:{ roof:2, window:1 }, msg:'积雪压裂了屋檐，碎冰还磕到了窗框，屋里落了一地雪水。' } },
-  { id:'windRoof', emoji:'🍃', kind:'自然', fx:'typhoon', title:'大风掀动屋顶瓦片', desc:'一阵阵大风刮得窗框直响，屋顶的瓦片被掀得哗啦啦作响。',
+  { id:'windRoof', emoji:'🍃', kind:'自然', fx:'gale', title:'大风掀动屋顶瓦片', desc:'一阵阵大风刮得窗框直响，屋顶的瓦片被掀得哗啦啦作响。',
     a:{ label:'压住檐角、关紧窗', tip:'精力 -7 · 清洁 -4', eff:{ energy:-7, clean:-4 }, dmg:{ roof:1 }, msg:'你搬来重物压住檐角，屋瓦还是被掀松了几片。' },
     b:{ label:'躲进里屋避险', tip:'心情 -5 · 钱 -25', eff:{ mood:-5, fish:-25 }, dmg:{ roof:2, window:1 }, msg:'风把几片瓦掀了下来，窗框也被吹松了，风刮得人心里发慌。' } },
-  { id:'lightningWindow', emoji:'⚡', kind:'自然', fx:'blackout', title:'雷击震裂窗框', desc:'一道闪电劈在屋外，轰隆一声，窗玻璃跟着嗡嗡震动，裂开了一道口子。',
+  { id:'lightningWindow', emoji:'⚡', kind:'自然', fx:'thunder', title:'雷击震裂窗框', desc:'一道闪电劈在屋外，轰隆一声，窗玻璃跟着嗡嗡震动，裂开了一道口子。',
     a:{ label:'拉上窗帘、检查窗框', tip:'精力 -6 · 清洁 -4', eff:{ energy:-6, clean:-4 }, dmg:{ window:1 }, msg:'你检查了一圈电路，窗玻璃上留下了一道裂纹。' },
     b:{ label:'赶紧躲到桌子下面', tip:'心情 -6 · 精力 -4', eff:{ mood:-6, energy:-4 }, dmg:{ window:2 }, msg:'雷声过后，窗框被震裂了，冷风从缝隙里灌进来。' } },
-  { id:'heatWall', emoji:'🌞', kind:'自然', fx:'drill', title:'高温烤裂墙面', desc:'连日高温把墙皮烤得发脆，墙面上咔哒一声裂开了一道细缝。',
+  { id:'heatWall', emoji:'🌞', kind:'自然', fx:'heat', title:'高温烤裂墙面', desc:'连日高温把墙皮烤得发脆，墙面上咔哒一声裂开了一道细缝。',
     a:{ label:'开窗通风、遮阳降温', tip:'精力 -6 · 清洁 -4', eff:{ energy:-6, clean:-4 }, dmg:{ wall:1 }, msg:'你拉上窗帘、给墙面洒了点水，裂缝没有再扩大。' },
     b:{ label:'搬来风扇降温', tip:'钱 -35 · 心情 -3', eff:{ fish:-35, mood:-3 }, dmg:{ wall:2, floor:1 }, msg:'墙面被晒得翘起一大片，地板也跟着开了缝。' } },
-  { id:'tornado', emoji:'🌪️', kind:'自然', fx:'typhoon', all:true, title:'龙卷风扫过院子', desc:'一阵狂风卷成漏斗，把院子里的落叶和杂物卷上了天，晾衣杆也被吹得直晃。',
+  { id:'tornado', emoji:'🌪️', kind:'自然', fx:'tornado', all:true, title:'龙卷风扫过院子', desc:'一阵狂风卷成漏斗，把院子里的落叶和杂物卷上了天，晾衣杆也被吹得直晃。',
     a:{ label:'先躲进内侧房间', tip:'心情 -5 · 精力 -6 · 清洁 -6', eff:{ mood:-5, energy:-6, clean:-6 }, dmg:{ window:1 }, msg:'你躲进里屋，风停后窗框被震松了一角，院子里落满了碎叶。' },
     b:{ label:'冲出去固定院门和花架', tip:'钱 -40 · 精力 -10 · 心情 -4', eff:{ fish:-40, energy:-10, mood:-4 }, dmg:{ roof:2, window:1 }, msg:'你顶着风固定好院门，屋顶被掀松了几片瓦，窗玻璃也裂了一道纹。' } },
   { id:'dustStorm', emoji:'🏜️', kind:'自然', fx:'dust', all:true, title:'沙尘暴灌进屋', desc:'天色一下子黄了，风裹着沙粒直往窗缝里钻，小禾眯着眼不停打喷嚏。',
     a:{ label:'关紧门窗、塞好门缝', tip:'精力 -6 · 清洁 -4', eff:{ energy:-6, clean:-4 }, dmg:{ wall:1 }, msg:'你关紧门窗、塞住门缝，屋里还是落了一层细沙，墙缝也被吹进了灰。' },
     b:{ label:'躲进里屋避险', tip:'心情 -5 · 清洁 -9 · 钱 -25', eff:{ mood:-5, clean:-9, fish:-25 }, dmg:{ floor:1 }, msg:'沙尘从门缝里灌进来，地板积了一层土，小禾被沙尘呛得直咳嗽。' } },
-  { id:'coldSnap', emoji:'🥶', kind:'自然', fx:'hail', all:true, title:'寒潮冻雨突袭', desc:'气温骤降，冻雨夹着冰粒噼里啪啦砸在窗上，窗框很快结了一层白霜。',
+  { id:'coldSnap', emoji:'🥶', kind:'自然', fx:'snow', all:true, title:'寒潮冻雨突袭', desc:'气温骤降，冻雨夹着冰粒噼里啪啦砸在窗上，窗框很快结了一层白霜。',
     a:{ label:'裹好管道、关严窗户', tip:'钱 -40 · 精力 -6 · 清洁 -4', eff:{ fish:-40, energy:-6, clean:-4 }, dmg:{ window:1 }, msg:'你给窗缝塞上毛巾，窗玻璃还是被冻雨磕出了一道细裂。' },
     b:{ label:'钻进被窝取暖', tip:'心情 -4 · 精力 -5 · 清洁 -5', eff:{ mood:-4, energy:-5, clean:-5 }, dmg:{ window:2, floor:1 }, msg:'水管冻得咔咔响，窗框裂开了一条缝，冷风钻进屋里，地板上结了一层水汽。' } },
-  { id:'mudslide', emoji:'🪨', kind:'自然', fx:'flood', all:true, title:'暴雨引发泥石流', desc:'山坡上的雨水裹着泥沙冲下来，院门外传来轰隆声，泥水已经漫到了门槛。',
+  { id:'mudslide', emoji:'🪨', kind:'自然', fx:'mudflow', all:true, title:'暴雨引发泥石流', desc:'山坡上的雨水裹着泥沙冲下来，院门外传来轰隆声，泥水已经漫到了门槛。',
     a:{ label:'堆沙袋挡住院门', tip:'钱 -55 · 精力 -9 · 清洁 -5', eff:{ fish:-55, energy:-9, clean:-5 }, dmg:{ floor:1 }, msg:'你垒起沙袋挡住泥水，院子里一片泥泞，门槛还是被泡坏了一角。' },
     b:{ label:'先往高处撤离', tip:'心情 -6 · 清洁 -10 · 精力 -4', eff:{ mood:-6, clean:-10, energy:-4 }, dmg:{ floor:2, wall:1 }, msg:'泥水灌进了院子，地板泡坏了一大片，墙脚也溅满了泥点。' } },
   { id:'heavyHail', emoji:'🧊', kind:'自然', fx:'hail', all:true, title:'鸡蛋大冰雹突袭', desc:'乌云压得很低，鸡蛋大的冰雹噼里啪啦砸下来，阳台上的花盆被砸得东倒西歪。',
@@ -11646,7 +11676,7 @@ function freshState(){
     level:1, xp:0, levelUps:0,
     careerXp:0, salaryStep:0, reviewShifts:0, reviewScore:0, homeLevel:1, villaLevel:0, villaBanquetDay:0, edu:{ stage:0, cnt:0 }, carLv:0,
     certs:{ office:0, cook:0, drive:0 }, certStudyDay:0, certStudyCount:0,
-    bankSave:0, bankInterest:0, bankFixed:0, bankFixedStart:0, bankFixedTerm:0, bankFixedRate:0,
+    bankSave:0, bankInterest:0, bankFixed:0, bankFixedStart:0, bankFixedTerm:0, bankFixedRate:0, bankLastIt:0, bankLastRate:0,
     houseOwned:false, houseLoan:0, houseLoanTotal:0, houseLoanDaily:0, houseBuyDay:0, housePaidDays:0,
     homeDamage:{ window:0, roof:0, wall:0, floor:0 },
     homeCareDay:0, houseWear:0,
@@ -11679,6 +11709,7 @@ function serializeSave(){
       bankSave:Math.round(Math.max(0, Number(state.bankSave) || 0) * 10000) / 10000, bankInterest:Math.round(Math.max(0, Number(state.bankInterest) || 0) * 10000) / 10000,
       bankFixed:Math.max(0, Math.floor(Number(state.bankFixed) || 0)), bankFixedStart:Math.max(0, Math.floor(Number(state.bankFixedStart) || 0)), bankFixedTerm:Math.max(0, Math.floor(Number(state.bankFixedTerm) || 0)),
       bankFixedRate:Math.max(0, Math.min(0.2, Math.round((Number(state.bankFixedRate) || 0) * 10000) / 10000)),
+      bankLastIt:Math.round(Math.max(0, Number(state.bankLastIt) || 0) * 10000) / 10000, bankLastRate:Math.max(0, Math.min(0.2, Number(state.bankLastRate) || 0)),
       houseOwned:!!state.houseOwned, houseLoan:Math.max(0, Math.round(Number(state.houseLoan) || 0)), houseLoanTotal:Math.max(0, Math.round(Number(state.houseLoanTotal) || 0)),
       houseLoanDaily:Math.max(0, Math.round(Number(state.houseLoanDaily) || 0)), houseBuyDay:Math.max(0, Math.floor(Number(state.houseBuyDay) || 0)), housePaidDays:Math.max(0, Math.floor(Number(state.housePaidDays) || 0)),
       reviewShifts:state.reviewShifts || 0, reviewScore:state.reviewScore || 0,
@@ -11848,6 +11879,8 @@ function load(rawArg){
     const bkDec = function(v, def){ return (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(1e13, Math.round(v * 10000) / 10000)) : def; };
     s.bankSave = bkDec(d.bankSave, 0);
     s.bankInterest = bkDec(d.bankInterest, 0);
+    s.bankLastIt = bkDec(d.bankLastIt, 0);
+    s.bankLastRate = (typeof d.bankLastRate === 'number' && isFinite(d.bankLastRate)) ? Math.max(0, Math.min(0.2, d.bankLastRate)) : 0;
     s.bankFixed = num(d.bankFixed, 0, 1e13, 0);
     s.bankFixedStart = num(d.bankFixedStart, 0, 99999999, 0);
     s.bankFixedTerm = (d.bankFixedTerm === 30 || d.bankFixedTerm === 90) ? d.bankFixedTerm : 0;
@@ -13359,62 +13392,77 @@ function dsEase(t){
   t = Math.max(0, Math.min(1, t));
   return t * t * (3 - 2 * t);
 }
+// 弹窗开启期间灾害持续满强度演绎（不随时间自动消失、不重置 t0）；
+// 玩家选完应对后记录当时强度，余波 3.8 秒内从当前强度连续单调衰减到 0（无平台期、不跳峰值、不硬切）。
+const DIS_AFTER_MS = 3800;
 function getDisasterVisual(now){
   const d = disasterScene;
   if (!d) return null;
-  const e = Math.max(0, now - d.t0);
-  const left = d.until - now;
-  if (left <= 0){ disasterScene = null; return null; }
-  const env = dsEase(Math.min(1, e / 680)) * dsEase(Math.min(1, left / 1150));
-  return { d:d, fx:d.fx, e:e, t:now / 1000, post:d.afterward ? Math.max(0, now - d.choiceAt) : 0,
-    left:left, env:env, after:d.afterward,
-    sFade:d.afterward ? (1 - 0.40 * dsEase(Math.min(1, Math.max(0, now - d.choiceAt) / 3200))) : 1 };
+  let k = 1;
+  if (d.afterward){
+    const p = Math.max(0, (now - d.choiceAt) / (d.afterDur || DIS_AFTER_MS));
+    if (p >= 1){ disasterScene = null; return null; }
+    k = (d.startIntensity != null ? d.startIntensity : 1) * (1 - dsEase(p));
+  } else {
+    k = dsEase(Math.min(1, Math.max(0, now - d.t0) / 720));
+  }
+  return { d:d, fx:d.fx, eid:d.eid || '', e:Math.max(0, now - d.t0), t:now / 1000, sec:Math.max(0, now - d.t0) / 1000,
+    post:d.afterward ? Math.max(0, now - d.choiceAt) : 0,
+    k:k, env:k, sFade:k, after:d.afterward, left:d.until - now };
 }
 function getDisasterCamera(now){
   const v = getDisasterVisual(now);
   if (!v) return null;
-  const amp = v.env, t = v.t;
-  let dx = 0, dy = 0, rot = 0, zoom = 1.012;
+  const k = v.k, t = v.t;
+  let dx = 0, dy = 0, rot = 0, zoom = 1;
   if (v.fx === 'quake'){
-    let surge = 1;
-    if (v.after){
-      const ph = (v.e % 2600) / 2600;
-      surge = ph < 0.2 ? 1 : 0.26 + 0.12 * Math.sin(t * 2.1);
-    }
-    const k = amp * surge * (v.after ? 0.6 : 1);
-    dx = (Math.sin(t * 31) + Math.sin(t * 47) * 0.55 + Math.sin(t * 17) * 0.35) * 9.2 * k;
-    dy = (Math.sin(t * 39 + 1.2) + Math.sin(t * 27) * 0.5) * 5.8 * k;
-    rot = Math.sin(t * 29) * 0.009 * k;
-    zoom = 1.055;
+    const amp = k * (v.after ? 0.75 : 1);
+    dx = (Math.sin(t * 31) + Math.sin(t * 47) * 0.55 + Math.sin(t * 17) * 0.35) * 7.5 * amp;
+    dy = (Math.sin(t * 39 + 1.2) + Math.sin(t * 27) * 0.5) * 4.8 * amp;
+    rot = Math.sin(t * 29) * 0.007 * amp;
+    zoom = 1 + 0.045 * amp;
   } else if (v.fx === 'drill'){
-    const k = amp * (v.after ? 0.46 : 1);
-    dx = (Math.sin(t * 118) + Math.sin(t * 67) * 0.4) * 2.4 * k;
-    dy = Math.cos(t * 97) * 1.8 * k;
-    zoom = 1.03;
-  } else if (v.fx === 'typhoon'){
-    const k = amp * (v.after ? 0.76 : 1);
-    dx = (Math.sin(t * 1.8) * 6.0 + Math.sin(t * 4.6) * 1.5) * k;
-    dy = Math.sin(t * 2.5) * 2.8 * k;
-    rot = Math.sin(t * 1.5) * 0.006 * k;
-    zoom = 1.05;
-  } else if (v.fx === 'blackout' && v.e < 2600){
-    const pulse = Math.exp(-v.e / 620);
-    dx = Math.sin(t * 68) * 7.0 * pulse * amp;
-    dy = Math.cos(t * 81) * 4.2 * pulse * amp;
-    zoom = 1.045;
-  } else if (v.fx === 'flood'){
-    dx = Math.sin(t * 0.9) * 1.2 * amp;
-    dy = Math.sin(t * 1.25) * 1.7 * amp;
-    zoom = 1.03;
+    const amp = k * (v.after ? 0.5 : 1);
+    dx = (Math.sin(t * 118) + Math.sin(t * 67) * 0.4) * 2.2 * amp;
+    dy = Math.cos(t * 97) * 1.6 * amp;
+    zoom = 1 + 0.025 * amp;
+  } else if (v.fx === 'typhoon' || v.fx === 'gale'){
+    const amp = k * (v.after ? 0.7 : 1);
+    dx = (Math.sin(t * 1.8) * 5.5 + Math.sin(t * 4.6) * 1.4) * amp;
+    dy = Math.sin(t * 2.5) * 2.4 * amp;
+    rot = Math.sin(t * 1.5) * 0.005 * amp;
+    zoom = 1 + 0.04 * amp;
+  } else if (v.fx === 'tornado'){
+    const amp = k * (v.after ? 0.6 : 1);
+    dx = (Math.sin(t * 2.3) * 4.5 + Math.cos(t * 5.1) * 1.6) * amp;
+    dy = Math.sin(t * 3.1) * 2.0 * amp;
+    rot = Math.sin(t * 2.0) * 0.005 * amp;
+    zoom = 1 + 0.035 * amp;
+  } else if (v.fx === 'thunder'){
+    // 只在闪电劈落瞬间干脆震一下，其余时间平稳（配合窗玻璃裂开）
+    const ph = v.e % 2900;
+    if (ph < 220){
+      const pulse = (1 - ph / 220) * k;
+      dx = Math.sin(t * 95) * 4.2 * pulse;
+      dy = Math.cos(t * 83) * 3.0 * pulse;
+    }
+    zoom = 1.018 * (1 - 0.012 * (1 - k));
+  } else if (v.fx === 'blackout' && v.e < 2400){
+    const pulse = Math.exp(-v.e / 620) * k;
+    dx = Math.sin(t * 68) * 5.5 * pulse;
+    dy = Math.cos(t * 81) * 3.4 * pulse;
+    zoom = 1 + 0.035 * pulse;
+  } else if (v.fx === 'flood' || v.fx === 'mudflow'){
+    dx = Math.sin(t * 0.9) * 0.9 * k;
+    dy = Math.sin(t * 1.25) * 1.3 * k;
+    zoom = 1 + 0.022 * k;
   } else if (v.fx === 'dust'){
-    const k = amp * (v.after ? 0.68 : 1);
-    dx = Math.sin(t * 1.35) * 5.2 * k;
-    dy = Math.sin(t * 0.92 + 1.3) * 1.7 * k;
-    zoom = 1.035;
+    dx = Math.sin(t * 1.35) * 4.5 * k;
+    dy = Math.sin(t * 0.92 + 1.3) * 1.4 * k;
+    zoom = 1 + 0.03 * k;
   } else if (v.fx === 'thief'){
-    dx = Math.sin(t * 1.7) * 1.4 * amp;
-    dy = Math.sin(t * 2.4) * 0.9 * amp;
-    zoom = 1.025;
+    dx = Math.sin(t * 1.7) * 1.2 * k;
+    dy = Math.sin(t * 2.4) * 0.8 * k;
   }
   return { dx:dx, dy:dy, rot:rot, zoom:zoom };
 }
@@ -13437,6 +13485,33 @@ function dsSoftEllipse(x, y, rx, ry, rgb, a){
   ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
+// 预生成冰球与柔雪精灵：避免每帧上百次 createRadialGradient 造成 GC 抖动，drawImage 批量贴图更清晰流畅
+let _hailSpr = null, _snowSpr = null;
+function getHailSprite(){
+  if (_hailSpr) return _hailSpr;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  const rg = g.createRadialGradient(23, 20, 2, 32, 32, 28);
+  rg.addColorStop(0, '#ffffff');
+  rg.addColorStop(0.35, '#eaf7ff');
+  rg.addColorStop(0.75, '#9ad0f8');
+  rg.addColorStop(0.92, '#5da2de');
+  rg.addColorStop(1, 'rgba(93,162,222,0.95)');
+  g.fillStyle = rg; g.beginPath(); g.arc(32, 32, 28, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(58,122,186,0.92)'; g.lineWidth = 3.2; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.92)'; g.beginPath(); g.arc(22, 20, 6, 0, Math.PI * 2); g.fill();
+  _hailSpr = c; return c;
+}
+function getSnowSprite(){
+  if (_snowSpr) return _snowSpr;
+  const c = document.createElement('canvas'); c.width = 48; c.height = 48;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(150,196,238,0.55)';
+  g.beginPath(); g.arc(24, 24, 19, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(24, 24, 14, 0, Math.PI * 2); g.fill();
+  _snowSpr = c; return c;
+}
 function dsDrawDust(env, sec, count, color, speed, alpha){
   ctx.save();
   for (let i = 0; i < count; i++){
@@ -13454,548 +13529,997 @@ function dsDrawDust(env, sec, count, color, speed, alpha){
   }
   ctx.restore();
 }
+
+// 地震地面裂缝：画在真实室内地板 [0,6]x[0,6] 与当前楼层地面内，不悬空、不穿墙
+const QUAKE_CRACK_SETS = [
+  [[1.15,2.55],[1.72,2.95],[1.48,3.42],[2.08,3.78],[1.88,4.28]],
+  [[4.15,3.15],[4.62,3.52],[4.42,3.96],[4.98,4.28],[4.82,4.78]],
+  [[1.05,4.75],[1.68,4.95],[2.25,5.22],[2.78,5.12]]
+];
+function drawQuakeCracks(v){
+  const env = v.k;
+  if (env <= 0.01) return;
+  const grow = v.after ? 1 : dsEase(v.e / 900);
+  const sets = v.fx === 'drill' ? [] : QUAKE_CRACK_SETS;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let s = 0; s < sets.length; s++){
+    const pts = sets[s];
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++){
+      const idx = Math.min(pts.length - 1, Math.max(0, Math.floor(i * grow)));
+      const q = P(pts[idx][0], pts[idx][1], 0.024);
+      if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+    }
+    ctx.strokeStyle = 'rgba(236,214,184,' + (0.32 * env * grow).toFixed(3) + ')';
+    ctx.lineWidth = 4.2; ctx.stroke();
+    ctx.strokeStyle = 'rgba(34,21,14,' + (0.82 * env).toFixed(3) + ')';
+    ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(46,30,20,' + (0.58 * env * grow).toFixed(3) + ')';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let b = 1; b < pts.length - 1; b += 2){
+      const bx0 = pts[b][0], by0 = pts[b][1];
+      const q0 = P(bx0, by0, 0.024);
+      const b1 = P(bx0 + (b % 2 ? 0.48 : -0.42), by0 + 0.38, 0.024);
+      ctx.moveTo(q0[0], q0[1]); ctx.lineTo(b1[0], b1[1]);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawDisasterFloor(now){
   const v = getDisasterVisual(now);
   if (!v) return;
-  const env = v.env;
-  if (v.fx === 'quake' || v.fx === 'drill'){
-    const grow = v.after ? 1 : dsEase(v.e / 850);
-    const sets = v.fx === 'drill'
-      ? [[[4.56,7.4],[4.86,7.78],[4.7,8.24],[5.02,8.64]]]
-      : [
-          [[1.42,2.72],[1.95,3.08],[1.7,3.54],[2.3,3.84],[2.12,4.36],[2.72,4.64]],
-          [[4.78,6.68],[5.28,7.02],[5.08,7.45],[5.66,7.72],[5.5,8.2]],
-          [[8.02,2.95],[8.42,3.3],[8.24,3.75],[8.74,4.05]]
-        ];
-    ctx.save();
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    for (let s = 0; s < sets.length; s++){
-      const drawPath = function(){
-        ctx.beginPath();
-        const n = sets[s].length;
-        for (let i = 0; i < n; i++){
-          const idx = Math.min(n - 1, Math.max(0, Math.floor(i * grow)));
-          const q = P(sets[s][idx][0], sets[s][idx][1], 0.024);
-          if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
-        }
-      };
-      // 裂隙两侧浅崩边阴影
-      drawPath();
-      ctx.strokeStyle = 'rgba(236,214,184,' + (0.34 * env * grow).toFixed(3) + ')';
-      ctx.lineWidth = 4.6;
-      ctx.stroke();
-      // 深裂口主线
-      drawPath();
-      ctx.strokeStyle = 'rgba(34,21,14,' + (0.82 * env).toFixed(3) + ')';
-      ctx.lineWidth = 2.7;
-      ctx.stroke();
-      // 分支细裂纹
-      ctx.strokeStyle = 'rgba(46,30,20,' + (0.62 * env * grow).toFixed(3) + ')';
-      ctx.lineWidth = 1.25;
-      for (let b = 1; b < sets[s].length - 1; b += 2){
-        const bx0 = sets[s][b][0], by0 = sets[s][b][1];
-        const b1 = P(bx0 + (b % 2 ? 0.55 : -0.5), by0 + 0.48, 0.024);
-        const b2 = P(bx0 + (b % 2 ? 0.85 : -0.78), by0 + 0.86, 0.024);
-        const q0 = P(bx0, by0, 0.024);
-        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(b1[0], b1[1]); ctx.lineTo(b2[0], b2[1]); ctx.stroke();
-      }
+  ctx.save();
+  // 积水与泥浆画在地板层（家具之前），家具体现「泡在水里」的层次
+  if (v.fx === 'flood' || v.fx === 'mudflow') drawDisasterFlood(v, v.fx === 'mudflow');
+  else if (v.fx === 'snow' && viewFloor === 0){
+    // 院子与阳台草地积雪毯：画在地板层让家具压在雪上
+    const acc = v.after ? v.k : dsEase(Math.min(1, v.e / 1600));
+    const snowA = 0.44 * v.k * acc;
+    if (snowA > 0.01){
+      ctx.fillStyle = 'rgba(244,250,255,' + snowA.toFixed(3) + ')';
+      ctx.beginPath();
+      const polyG = [[6.2,1.0],[10.9,1.1],[11.4,4.8],[8.6,5.6],[6.15,5.5]];
+      polyG.forEach(function(pt, i){ const q = P(pt[0], pt[1], 0.022); if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); });
+      ctx.closePath(); ctx.fill();
     }
-    ctx.restore();
   }
-  if (v.fx === 'flood'){
-    drawDisasterFlood(v);
-  }
+  if (v.fx === 'quake') drawQuakeCracks(v);
+  ctx.restore();
 }
 
 function drawDisasterQuake(v){
-  const env = v.env, sec = v.e / 1000, after = v.after;
-  const n = after ? 10 : 24;
+  const k = v.k, sec = v.sec, after = v.after;
+  const n = Math.max(0, Math.round((after ? 16 : 24) * k));
   ctx.save();
   for (let i = 0; i < n; i++){
     const sp = 0.55 + dsHash(i + 2) * 0.85;
-    const ph = ((sec * (after ? 0.2 : 0.34) * sp + dsHash(i + 7)) % 1);
+    const ph = ((sec * (after ? 0.22 : 0.34) * sp + dsHash(i + 7)) % 1);
     const x = bgX + dsHash(i + 13) * bgW + Math.sin(sec * 1.6 + i) * 10 - ph * 22;
     const y = bgY - 24 + ph * (bgH + 60);
-    const w = 2.6 + dsHash(i + 17) * 5.8;
-    const rot = sec * (2.2 + sp * 2.4) + i;
+    const w = 2.6 + dsHash(i + 17) * 5.4;
     ctx.save();
-    ctx.translate(x, y); ctx.rotate(rot);
-    ctx.globalAlpha = env * (after ? 0.42 : 0.78);
+    ctx.translate(x, y); ctx.rotate(sec * (2.2 + sp * 2.4) + i);
+    ctx.globalAlpha = k * (after ? 0.5 : 0.78);
     ctx.fillStyle = i % 4 === 0 ? '#9c856d' : (i % 3 === 0 ? '#c9b297' : '#e4d2ba');
     ctx.beginPath();
     ctx.moveTo(-w * 0.55, -w * 0.3); ctx.lineTo(w * 0.45, -w * 0.5); ctx.lineTo(w * 0.6, w * 0.35); ctx.lineTo(-w * 0.35, w * 0.45);
     ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(110,88,68,.45)';
-    ctx.beginPath(); ctx.moveTo(w * 0.45, -w * 0.5); ctx.lineTo(w * 0.6, w * 0.35); ctx.lineTo(0, w * 0.05); ctx.closePath(); ctx.fill();
     ctx.restore();
   }
-  // 地面裂口处冒出的柔边扬尘雾团
   for (let i = 0; i < 9; i++){
-    const q = P(1.6 + i * 1.15, 2.4 + (i % 3) * 1.8, 0.05);
+    const q = P(1.4 + i * 0.55, 2.2 + (i % 3) * 0.9, 0.05);
     const ph = ((sec * 0.28 + i * 0.13) % 1);
-    const rr = 24 + ph * 58;
-    const a = env * (after ? 0.09 : 0.17) * Math.sin(ph * Math.PI);
+    const rr = 22 + ph * 52;
+    const a = k * (after ? 0.09 : 0.16) * Math.sin(ph * Math.PI);
     dsSoftEllipse(q[0] - ph * 12, q[1] - ph * 18, rr, rr * 0.42, '226,206,180', a);
   }
   ctx.restore();
 }
 
 function drawDisasterFire(v){
-  const env = v.env, sec = v.e / 1000, t = v.t, after = v.after;
-  const foP = viewFloor !== 0 ? ({2:[6.4,3.2,0.15], 3:[6.2,4.5,0.15], 4:[8.5,3.6,0.2]}[viewFloor] || [5.38,9.45,0.95]) : [5.38,9.45,0.95];
+  const k = v.k, sec = v.sec, t = v.t, after = v.after;
+  const foP = viewFloor !== 0 ? ({2:[4.4,3.0,0.08], 3:[4.6,3.4,0.08], 4:[6.5,3.2,0.1]}[viewFloor] || [5.38,9.45,0.95]) : [5.38,9.45,0.95];
   const O = P(foP[0], foP[1], foP[2]);
-  const intense = v.sFade != null ? (0.36 + 0.64 * v.sFade) : 1;
+  // 处理后火苗随 k 持续缩小直至熄灭（余烟保留并渐散），不再中途跳强度
+  const flameK = after ? Math.pow(k, 1.25) : k;
   const flick = 0.86 + 0.08 * Math.sin(t * 17) + 0.06 * Math.sin(t * 29 + 1.3);
   ctx.save();
-  // 由火源向外扩散的暖光晕（不做全屏平涂，保留小屋本身色彩细节）
-  dsSoftEllipse(O[0], O[1] - 30, 230, 180, '255,120,38', env * 0.30 * flick * intense);
-  dsSoftEllipse(O[0], O[1] - 10, 120, 90, '255,168,60', env * 0.34 * flick * intense);
+  dsSoftEllipse(O[0], O[1] - 30, 220, 170, '255,120,38', k * 0.30 * flick);
+  dsSoftEllipse(O[0], O[1] - 10, 115, 85, '255,168,60', k * 0.34 * flick);
 
-  // 浓烟：柔边径向烟团，上升时扩散变淡，边缘完全融进空气
-  for (let i = 0; i < 32; i++){
+  const smokeN = Math.max(0, Math.round((after ? 20 : 30) * Math.max(k, 0.05)));
+  for (let i = 0; i < smokeN; i++){
     const ph = ((sec * 0.16 * (0.65 + dsHash(i + 2) * 0.55) + dsHash(i + 17)) % 1);
-    const riseH = after ? 175 : 210;
-    const x = O[0] - 10 + Math.sin(ph * 5.4 + i * 1.7) * (18 + ph * 28) - ph * 48;
+    const riseH = after ? 195 : 215;
+    const x = O[0] - 10 + Math.sin(ph * 5.4 + i * 1.7) * (18 + ph * 28) - ph * 46;
     const y = O[1] - 34 - ph * riseH;
     const r = (20 + ph * 70) * (0.8 + dsHash(i + 3) * 0.42);
     const fadeA = Math.sin(Math.min(1, ph * 1.15) * Math.PI);
-    const a = env * (after ? 0.18 : 0.33) * fadeA * intense;
+    const a = (after ? 0.20 * k : 0.31 * k) * fadeA;
     const col = ph < 0.28 ? '40,35,38' : (ph < 0.62 ? '68,62,66' : '102,96,102');
     dsSoftEllipse(x, y, r, r * 0.86, col, a);
   }
   ctx.restore();
 
-  // 火焰：5 簇错落有致的立体火舌，source-over 叠色保持橙红饱满，内芯只留底部一点金黄亮心
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  glow(O[0], O[1] - 24, 132 * intense, '255,108,30', env * (after ? 0.16 : 0.28));
-  ctx.restore();
-  ctx.save();
-  const baseY = O[1] - 2;
-  for (let i = 0; i < 5; i++){
-    const off = (i - 2) * 15;
-    const bx = O[0] + off + Math.sin(t * 8.6 + i * 1.8) * 3.4;
-    const sway = Math.sin(t * 6.4 + i * 1.5) * (8 + Math.abs(i - 2) * 2);
-    const fh = (after ? 42 : 96) * (0.74 + 0.26 * Math.sin(t * 11.5 + i * 2.3)) * (1 - Math.abs(i - 2) * 0.14) * intense;
-    const fw = 8.2 * (0.85 + 0.15 * intense);
-    const aAll = env * (after ? 0.72 : 0.97);
+  if (flameK > 0.02){
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    glow(O[0], O[1] - 24, 128 * flameK, '255,108,30', flameK * 0.28);
+    ctx.restore();
+    ctx.save();
+    const baseY = O[1] - 2;
+    for (let i = 0; i < 5; i++){
+      const off = (i - 2) * 15;
+      const bx = O[0] + off + Math.sin(t * 8.6 + i * 1.8) * 3.4;
+      const sway = Math.sin(t * 6.4 + i * 1.5) * (8 + Math.abs(i - 2) * 2);
+      const fh = 96 * flameK * (0.76 + 0.24 * Math.sin(t * 11.5 + i * 2.3)) * (1 - Math.abs(i - 2) * 0.14);
+      const fw = 8.2 * Math.sqrt(flameK);
+      if (fh < 3) continue;
+      ctx.globalAlpha = Math.min(1, 0.97 * (0.4 + 0.6 * flameK));
+      ctx.beginPath();
+      ctx.moveTo(bx - fw * 0.82, baseY);
+      ctx.bezierCurveTo(bx - fw * 1.38, baseY - fh * 0.28, bx - fw * 0.28 + sway * 0.35, baseY - fh * 0.68, bx + sway, baseY - fh);
+      ctx.bezierCurveTo(bx + fw * 0.55 + sway * 0.35, baseY - fh * 0.64, bx + fw * 1.32, baseY - fh * 0.32, bx + fw * 0.82, baseY);
+      ctx.closePath();
+      const g1 = ctx.createLinearGradient(bx, baseY, bx, baseY - fh);
+      g1.addColorStop(0, 'rgba(230,52,14,0.95)');
+      g1.addColorStop(0.4, 'rgba(255,98,20,0.92)');
+      g1.addColorStop(0.78, 'rgba(255,158,42,0.78)');
+      g1.addColorStop(1, 'rgba(255,196,76,0)');
+      ctx.fillStyle = g1; ctx.fill();
 
-    ctx.globalAlpha = aAll;
-    ctx.beginPath();
-    ctx.moveTo(bx - fw * 0.82, baseY);
-    ctx.bezierCurveTo(bx - fw * 1.38, baseY - fh * 0.28, bx - fw * 0.28 + sway * 0.35, baseY - fh * 0.68, bx + sway, baseY - fh);
-    ctx.bezierCurveTo(bx + fw * 0.55 + sway * 0.35, baseY - fh * 0.64, bx + fw * 1.32, baseY - fh * 0.32, bx + fw * 0.82, baseY);
-    ctx.closePath();
-    const g1 = ctx.createLinearGradient(bx, baseY, bx, baseY - fh);
-    g1.addColorStop(0, 'rgba(230,52,14,0.95)');
-    g1.addColorStop(0.4, 'rgba(255,98,20,0.92)');
-    g1.addColorStop(0.78, 'rgba(255,158,42,0.78)');
-    g1.addColorStop(1, 'rgba(255,196,76,0)');
-    ctx.fillStyle = g1; ctx.fill();
+      ctx.globalAlpha *= 0.7;
+      ctx.beginPath();
+      const ih = fh * 0.42, iw = fw * 0.42;
+      ctx.moveTo(bx - iw * 0.8, baseY);
+      ctx.bezierCurveTo(bx - iw * 1.2, baseY - ih * 0.42, bx + sway * 0.14, baseY - ih * 0.8, bx + sway * 0.16, baseY - ih);
+      ctx.bezierCurveTo(bx + iw * 1.15, baseY - ih * 0.5, bx + iw * 1.15, baseY - ih * 0.2, bx + iw * 0.8, baseY);
+      ctx.closePath();
+      const g2 = ctx.createLinearGradient(bx, baseY, bx, baseY - ih);
+      g2.addColorStop(0, 'rgba(255,206,70,0.92)');
+      g2.addColorStop(0.7, 'rgba(255,230,130,0.62)');
+      g2.addColorStop(1, 'rgba(255,240,170,0)');
+      ctx.fillStyle = g2; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
 
-    // 内芯（窄小、柔和，不白化整个火苗）
-    ctx.globalAlpha = aAll * 0.7;
-    ctx.beginPath();
-    const ih = fh * 0.42, iw = fw * 0.42;
-    ctx.moveTo(bx - iw * 0.8, baseY);
-    ctx.bezierCurveTo(bx - iw * 1.2, baseY - ih * 0.42, bx + sway * 0.14, baseY - ih * 0.8, bx + sway * 0.16, baseY - ih);
-    ctx.bezierCurveTo(bx + iw * 1.15, baseY - ih * 0.5, bx + iw * 1.15, baseY - ih * 0.2, bx + iw * 0.8, baseY);
-    ctx.closePath();
-    const g2 = ctx.createLinearGradient(bx, baseY, bx, baseY - ih);
-    g2.addColorStop(0, 'rgba(255,206,70,0.92)');
-    g2.addColorStop(0.7, 'rgba(255,230,130,0.62)');
-    g2.addColorStop(1, 'rgba(255,240,170,0)');
-    ctx.fillStyle = g2; ctx.fill();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const sparkN = Math.max(0, Math.round(24 * flameK));
+    for (let i = 0; i < sparkN; i++){
+      const ph = ((sec * (0.42 + dsHash(i + 1) * 0.3) + dsHash(i + 33)) % 1);
+      const ex = O[0] + (dsHash(i + 5) - 0.5) * 110 + Math.sin(ph * 7 + i) * (8 + ph * 14);
+      const ey = baseY - 12 - ph * 165;
+      ctx.globalAlpha = k * Math.sin(ph * Math.PI) * 0.9;
+      ctx.fillStyle = i % 3 ? '#ffd97a' : '#ff9440';
+      ctx.beginPath(); ctx.arc(ex, ey, 1.2 + dsHash(i + 11) * 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
-  ctx.globalAlpha = 1;
-  ctx.restore();
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  // 上升火星
-  for (let i = 0; i < 24; i++){
-    const ph = ((sec * (0.42 + dsHash(i + 1) * 0.3) + dsHash(i + 33)) % 1);
-    if (after && i % 2 === 0) continue;
-    const ex = O[0] + (dsHash(i + 5) - 0.5) * 110 + Math.sin(ph * 7 + i) * (8 + ph * 14);
-    const ey = baseY - 12 - ph * (after ? 110 : 165);
-    ctx.globalAlpha = env * Math.sin(ph * Math.PI) * 0.9 * intense;
-    ctx.fillStyle = i % 3 ? '#ffd97a' : '#ff9440';
-    ctx.beginPath(); ctx.arc(ex, ey, 1.2 + dsHash(i + 11) * 1.6, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.restore();
-
-  // 地面柔和焦痕
   ctx.save();
   const gq = viewFloor !== 0 ? P(foP[0], foP[1], 0.02) : P(5.38, 9.45, 0.02);
-  dsSoftEllipse(gq[0], gq[1], 52, 16, '34,22,16', env * 0.42);
+  dsSoftEllipse(gq[0], gq[1], 52, 16, '34,22,16', k * 0.40);
   ctx.restore();
 }
 
-function drawDisasterTyphoon(v){
-  const env = v.env, sec = v.e / 1000, t = v.t, after = v.after;
-  const k = v.sFade != null ? (0.55 + 0.45 * v.sFade) : 1;
+// 台风斜雨：三层景深合批一次 stroke，不逐根描边
+function dsDrawSlantRain(sec, alphaK, layers, vxScale){
+  if (alphaK <= 0.01) return;
   ctx.save();
-  // 铅灰色暴风雨天空渐变（上深下浅，不盖死细节）
-  const skyG = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
-  skyG.addColorStop(0, 'rgba(38,54,76,' + (0.36 * env).toFixed(3) + ')');
-  skyG.addColorStop(0.6, 'rgba(52,64,80,' + (0.14 * env).toFixed(3) + ')');
-  skyG.addColorStop(1, 'rgba(52,64,80,' + (0.06 * env).toFixed(3) + ')');
-  ctx.fillStyle = skyG;
-  fillStageRect();
-
-  // 三层景深斜雨：往右下斜落（vx>0, vy>0），雨丝尾部在左上方，方向严格一致
   ctx.lineCap = 'round';
-  const layers = [
-    { n:Math.round(155 * k), speedX:430, speedY:960, len:16, w:1.05, a:0.26 },
-    { n:Math.round(96 * k), speedX:510, speedY:1180, len:26, w:1.5, a:0.38 },
-    { n:Math.round(34 * k), speedX:610, speedY:1420, len:42, w:2.0, a:0.46 }
-  ];
   for (let li = 0; li < layers.length; li++){
     const L = layers[li];
-    for (let i = 0; i < L.n; i++){
+    const n = Math.round(L.n * alphaK);
+    if (n <= 0) continue;
+    const spanW = bgW + 220, spanH = bgH + 150;
+    const vx = L.speedX * (vxScale || 1), vy = L.speedY;
+    if (L.col){ ctx.strokeStyle = L.col; ctx.globalAlpha = Math.min(1, alphaK); }
+    else { ctx.strokeStyle = L.col2 || ('rgba(96,164,232,' + Math.min(1, alphaK * L.a).toFixed(3) + ')'); }
+    ctx.lineWidth = L.w;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++){
       const seed = i * 13.7 + li * 211;
-      const ph = ((sec * 1.1 + dsHash(seed) * 1.0) % 1);
-      const x = bgX - 80 + ((seed * 19.3 + sec * L.speedX) % (bgW + 180));
-      const y = bgY - 60 + ((seed * 31.1 + sec * L.speedY) % (bgH + 140));
-      const dx = -L.len * (L.speedX / L.speedY), dy = -L.len;
-      ctx.strokeStyle = 'rgba(222,236,250,' + (env * L.a).toFixed(3) + ')';
-      ctx.lineWidth = L.w;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx, y + dy); ctx.stroke();
-      void ph;
+      const x = bgX - 120 + ((seed * 19.3 + sec * vx) % spanW);
+      const y = bgY - 70 + ((seed * 31.1 + sec * vy) % spanH);
+      const dx = -L.len * (vx / vy), dy = -L.len;
+      ctx.moveTo(x, y); ctx.lineTo(x + dx, y + dy);
     }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
+  ctx.restore();
+}
+const TYPHOON_RAIN_LAYERS = [
+  { n:170, speedX:440, speedY:960, len:22, w:1.25, col:'rgba(104,172,236,0.5)' },
+  { n:110, speedX:530, speedY:1180, len:34, w:1.75, col:'rgba(66,130,204,0.6)' },
+  { n:40, speedX:630, speedY:1420, len:52, w:2.4, col:'rgba(52,108,182,0.66)' }
+];
+function drawDisasterTyphoon(v){
+  const k = v.k, sec = v.sec, t = v.t, after = v.after;
+  ctx.save();
+  const skyG = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
+  skyG.addColorStop(0, 'rgba(38,54,76,' + (0.34 * k).toFixed(3) + ')');
+  skyG.addColorStop(0.6, 'rgba(52,64,80,' + (0.13 * k).toFixed(3) + ')');
+  skyG.addColorStop(1, 'rgba(52,64,80,' + (0.05 * k).toFixed(3) + ')');
+  ctx.fillStyle = skyG;
+  fillStageRect();
+  dsDrawSlantRain(sec, k, TYPHOON_RAIN_LAYERS, 1);
 
-  // 随风翻飞的叶片（柳叶尖形，正弦翻转表现 3D 翻飞）
+  // 随风翻飞叶片
   const cols = ['#7cb85e', '#a8c464', '#d6a858', '#5f9b52', '#b58b58'];
-  const leafN = Math.round((after ? 14 : 26) * k);
+  const leafN = Math.round(24 * k);
+  ctx.save();
   for (let i = 0; i < leafN; i++){
     const sp = 0.75 + dsHash(i + 5) * 0.55;
-    const x = bgX - 60 + ((i * 97.3 + sec * (after ? 210 : 380) * sp) % (bgW + 140));
+    const x = bgX - 60 + ((i * 97.3 + sec * 360 * sp) % (bgW + 140));
     const y = bgY + 20 + dsHash(i + 8) * (bgH - 20) + Math.sin(sec * 2.4 + i * 1.3) * 24;
     const tilt = Math.cos(t * 7 + i) * 0.75 + 0.25;
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(Math.sin(t * 3.5 + i) * 0.8 + 0.5);
-    ctx.scale(1, Math.max(0.22, tilt));
-    ctx.globalAlpha = env * (after ? 0.6 : 0.86);
+    ctx.translate(x, y); ctx.rotate(Math.sin(t * 3.5 + i) * 0.8 + 0.5); ctx.scale(1, Math.max(0.22, tilt));
+    ctx.globalAlpha = k * 0.85;
     ctx.fillStyle = cols[i % cols.length];
     ctx.beginPath();
-    ctx.moveTo(-6.5, 0);
-    ctx.quadraticCurveTo(0, -4.6, 6.5, 0);
-    ctx.quadraticCurveTo(0, 4.6, -6.5, 0);
+    ctx.moveTo(-6.5, 0); ctx.quadraticCurveTo(0, -4.6, 6.5, 0); ctx.quadraticCurveTo(0, 4.6, -6.5, 0);
     ctx.fill();
     ctx.restore();
   }
+  ctx.restore();
 
-  // 贴地密集雨花涟漪圈
-  for (let i = 0; i < 20; i++){
-    const ph = ((sec * (1.2 + dsHash(i) * 0.6) + dsHash(i + 2)) % 1);
-    const q = P(1.2 + dsHash(i + 6) * 10.4, 1.0 + dsHash(i + 9) * 9.2, 0.04);
-    ctx.strokeStyle = 'rgba(228,242,255,' + (env * (1 - ph) * 0.48).toFixed(3) + ')';
+  // 贴地雨花涟漪（合并描边）
+  const ripN = Math.round(18 * k);
+  if (ripN > 0){
+    ctx.strokeStyle = 'rgba(228,242,255,' + (0.36 * k).toFixed(3) + ')';
     ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.ellipse(q[0], q[1], 3 + ph * 13, 1.4 + ph * 5, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < ripN; i++){
+      const ph = ((sec * (1.2 + dsHash(i) * 0.6) + dsHash(i + 2)) % 1);
+      const q = P(0.8 + dsHash(i + 6) * 5.4, 0.8 + dsHash(i + 9) * 4.8, 0.04);
+      ctx.moveTo(q[0] + 3 + ph * 12, q[1]);
+      ctx.ellipse(q[0], q[1], 3 + ph * 12, 1.4 + ph * 4.6, 0, 0, Math.PI * 2);
+    }
+    ctx.stroke();
   }
   ctx.restore();
 }
 
-function currentFloodRise(){
-  if (!disasterScene) return 0.8;
-  if (disasterScene.afterward){
-    const p = Math.max(0, performance.now() - disasterScene.choiceAt) / 1000;
-    const base = disasterScene.choiceRise != null ? disasterScene.choiceRise : 0.8;
-    return base * (1 - dsEase(Math.min(1, p / 4.0)));
+// 大风掀瓦：强风流线风弧 + 翻飞落叶 + 瓦片碎屑，坚决不画雨丝
+function drawDisasterGale(v){
+  const k = v.k, sec = v.sec, t = v.t, after = v.after;
+  ctx.save();
+  const skyG = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
+  skyG.addColorStop(0, 'rgba(150,186,214,' + (0.20 * k).toFixed(3) + ')');
+  skyG.addColorStop(1, 'rgba(206,194,168,' + (0.10 * k).toFixed(3) + ')');
+  ctx.fillStyle = skyG; fillStageRect();
+
+  // 粗弯月风带：先画蓝灰影边，再叠白色亮芯，画面层次明显
+  for (let pass = 0; pass < 2; pass++){
+    ctx.strokeStyle = pass === 0 ? ('rgba(86,134,184,' + (0.46 * k).toFixed(3) + ')') : ('rgba(250,253,255,' + (0.9 * k).toFixed(3) + ')');
+    ctx.lineWidth = pass === 0 ? 7.5 : 3.3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 22; i++){
+      const ph = ((sec * (after ? 0.55 : 0.95) + dsHash(i + 7)) % 1);
+      const x = bgX - 140 + ph * (bgW + 260);
+      const y = bgY + bgH * 0.14 + dsHash(i + 11) * (bgH * 0.62) + Math.sin(t * 3 + i) * 8;
+      const len = 110 + dsHash(i + 17) * 95;
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x + len * 0.3, y - 16, x + len * 0.72, y + 12, x + len, y - 6);
+    }
+    ctx.stroke();
   }
-  return dsEase(Math.min(1, Math.max(0, performance.now() - disasterScene.t0) / 1250));
+
+  // 被掀飞的橙红屋瓦与落叶（瓦片带厚度与深描边）
+  const n = Math.round(44 * k);
+  for (let i = 0; i < n; i++){
+    const sp = 0.85 + dsHash(i + 5) * 0.55;
+    const x = bgX - 60 + ((i * 83.7 + sec * (after ? 320 : 620) * sp) % (bgW + 140));
+    const y = bgY + bgH * 0.12 + dsHash(i + 8) * (bgH * 0.60) + Math.sin(sec * 3.4 + i * 1.4) * 26;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(sec * (5 + sp * 3) + i);
+    const isTile = i % 3 === 0;
+    ctx.globalAlpha = k * (after ? 0.8 : 1);
+    if (isTile){
+      const w = 20 + (i % 4) * 3;
+      ctx.fillStyle = i % 2 ? '#d86634' : '#c45328';
+      ctx.strokeStyle = 'rgba(74,28,12,0.9)'; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-w/2, -4); ctx.lineTo(w/2, -4); ctx.lineTo(w/2, 3);
+      ctx.quadraticCurveTo(0, 8, -w/2, 3);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,196,150,0.65)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-w/2+2, -2.5); ctx.lineTo(w/2-2, -2.5); ctx.stroke();
+    } else {
+      ctx.scale(1, Math.max(0.3, Math.cos(t * 9 + i)));
+      ctx.fillStyle = i % 3 === 0 ? '#e0b44c' : (i % 3 === 1 ? '#7aa848' : '#f0e8d2');
+      ctx.beginPath(); ctx.moveTo(-7, 0); ctx.quadraticCurveTo(0, -5, 7, 0); ctx.quadraticCurveTo(0, 5, -7, 0); ctx.fill();
+    }
+    ctx.restore();
+  }
+  for (let i = 0; i < 7; i++){
+    const ph = ((sec * 0.6 + i * 0.15) % 1);
+    dsSoftEllipse(bgX + ph * bgW, bgY + bgH * 0.62, 125, 28, '214,196,158', k * 0.16 * Math.sin(ph * Math.PI));
+  }
+  ctx.restore();
 }
-function drawDisasterFlood(v){
-  const env = v.env, t = v.t, sec = v.e / 1000;
+function drawDisasterTornado(v){
+  const k = v.k, sec = v.sec, t = v.t, after = v.after;
+  ctx.save();
+  const skyG = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
+  skyG.addColorStop(0, 'rgba(40,48,66,' + (0.48 * k).toFixed(3) + ')');
+  skyG.addColorStop(0.55, 'rgba(64,72,90,' + (0.22 * k).toFixed(3) + ')');
+  skyG.addColorStop(1, 'rgba(92,86,78,' + (0.08 * k).toFixed(3) + ')');
+  ctx.fillStyle = skyG; fillStageRect();
+
+  for (let i = 0; i < 8; i++){
+    const ux = bgX + bgW * (0.12 + i * 0.11) + Math.sin(sec * 0.7 + i) * 20;
+    dsSoftEllipse(ux, bgY + 36 + (i % 2) * 14, 165, 56, '42,50,66', 0.52 * k);
+  }
+
+  // 漏斗位置：房间右侧偏院子上空，上宽下窄直达地面
+  const basePt = viewFloor === 0 ? P(7.3, 1.25, 0.1) : P(4.6, 3.0, 0.1);
+  const yBase = Math.min(bgY + bgH * 0.72, basePt[1]);
+  const yTop = bgY + 12;
+  const Htot = Math.max(200, yBase - yTop);
+  const cxF = (viewFloor === 0 ? Math.max(bgX + bgW * 0.52, Math.min(bgX + bgW * 0.78, basePt[0] + 10)) : bgX + bgW * 0.62) + Math.sin(sec * 1.3) * 10;
+  const shrink = after ? (0.42 + 0.58 * k) : 1;
+  const HNow = Htot * (after ? (0.55 + 0.45 * k) : 1);
+  const rTop = 118 * shrink, rBot = 14 * shrink;
+  const bendAt = function(h){ return Math.sin(sec * 2.6 + h * 4.2) * (24 * (1 - h)) * k; };
+
+  // 实体漏斗轮廓路径（左右弯曲边缘）
+  ctx.beginPath();
+  const steps = 26;
+  for (let i = 0; i <= steps; i++){
+    const h = i / steps; // 0=底 1=顶
+    const y = yBase - h * HNow;
+    const r = rBot + Math.pow(h, 0.86) * (rTop - rBot);
+    const x = cxF + bendAt(h) - r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  for (let i = steps; i >= 0; i--){
+    const h = i / steps;
+    const y = yBase - h * HNow;
+    const r = rBot + Math.pow(h, 0.86) * (rTop - rBot);
+    ctx.lineTo(cxF + bendAt(h) + r, y);
+  }
+  ctx.closePath();
+  const fg = ctx.createLinearGradient(cxF - rTop, 0, cxF + rTop, 0);
+  fg.addColorStop(0, 'rgba(34,40,56,' + (0.86 * k).toFixed(3) + ')');
+  fg.addColorStop(0.32, 'rgba(108,118,138,' + (0.86 * k).toFixed(3) + ')');
+  fg.addColorStop(0.52, 'rgba(168,178,196,' + (0.80 * k).toFixed(3) + ')');
+  fg.addColorStop(0.78, 'rgba(74,82,100,' + (0.86 * k).toFixed(3) + ')');
+  fg.addColorStop(1, 'rgba(32,38,52,' + (0.86 * k).toFixed(3) + ')');
+  ctx.fillStyle = fg;
+  ctx.fill();
+
+  // 漏斗表面螺旋云纹（暗环带）
+  ctx.lineCap = 'round';
+  for (let b = 0; b < 7; b++){
+    ctx.strokeStyle = b % 2 ? ('rgba(224,232,244,' + (0.38 * k).toFixed(3) + ')') : ('rgba(30,36,50,' + (0.42 * k).toFixed(3) + ')');
+    ctx.lineWidth = b % 2 ? 2.6 : 3.4;
+    ctx.beginPath();
+    for (let j = 0; j <= 22; j++){
+      const h = (j / 22) * 0.96;
+      const y = yBase - h * HNow;
+      const r = (rBot + Math.pow(h, 0.86) * (rTop - rBot)) * 1.04;
+      const ang = h * 17 - sec * 9.5 + b * 0.95;
+      const px = cxF + bendAt(h) + Math.cos(ang) * r;
+      const py = y + Math.sin(ang) * r * 0.16;
+      if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  // 底部贴地浓尘环
+  for (let i = 0; i < 10; i++){
+    const ang = sec * 4 + i * (Math.PI * 2 / 10);
+    const rr = (34 + (i % 3) * 14) * shrink;
+    dsSoftEllipse(cxF + bendAt(0) + Math.cos(ang) * 30, yBase + Math.sin(ang) * 9 - 4, rr, rr * 0.4, '168,150,122', 0.42 * k);
+  }
+
+  // 螺旋公转上升的碎木瓦片与树叶
+  const debN = Math.max(0, Math.round(32 * k));
+  for (let i = 0; i < debN; i++){
+    const h = ((sec * (0.32 + dsHash(i + 4) * 0.2) + dsHash(i + 9)) % 1) * 0.96;
+    const r = (rBot + Math.pow(h, 0.86) * (rTop - rBot)) * (1.1 + 0.25 * dsHash(i + 3));
+    const ang = -sec * 8.5 + i * 2.399;
+    const px = cxF + bendAt(h) + Math.cos(ang) * r * 1.05;
+    const py = yBase - h * HNow + Math.sin(ang) * r * 0.2;
+    ctx.save();
+    ctx.translate(px, py); ctx.rotate(ang * 1.7);
+    ctx.globalAlpha = k * 0.95;
+    if (i % 3 === 0){
+      ctx.fillStyle = '#c96b3e';
+      ctx.strokeStyle = 'rgba(60,26,12,0.85)'; ctx.lineWidth = 1;
+      ctx.fillRect(-6.5, -3, 13, 6); ctx.strokeRect(-6.5, -3, 13, 6);
+    } else {
+      ctx.fillStyle = i % 2 ? '#8ab24c' : '#6e9440';
+      ctx.beginPath(); ctx.moveTo(-6, 0); ctx.quadraticCurveTo(0, -4, 6, 0); ctx.quadraticCurveTo(0, 4, -6, 0); ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function currentFloodRise(){
+  const d = disasterScene;
+  if (!d) return 0;
+  const now = performance.now();
+  if (d.afterward){
+    const base = d.choiceRise != null ? d.choiceRise : 0.8;
+    const p = Math.min(1, Math.max(0, (now - d.choiceAt) / (d.afterDur || DIS_AFTER_MS)));
+    return base * (1 - dsEase(p));
+  }
+  return dsEase(Math.min(1, Math.max(0, (now - d.t0) / 1100)));
+}
+function drawDisasterFlood(v, mud){
+  const k = v.k, t = v.t, sec = v.sec;
   const rise = currentFloodRise();
-  if (rise <= 0.01 || env <= 0.01) return;
-  const shrink = 0.36 + 0.64 * rise;
-  const cxG = 5.5, cyG = 7.2;
-  // 贴合地面低洼区域的柔和水面轮廓（不跨墙切角）
-  const polyW = [[1.5,5.6],[3.8,2.9],[9.3,4.1],[10.1,7.6],[7.9,10.6],[4.2,11.0],[1.2,8.6]];
-  const cxCenter = P(cxG, cyG, 0.028);
+  if (rise <= 0.01 || k <= 0.01) return;
+  const shrink = 0.28 + 0.72 * rise;
+  const cxG = 3.05, cyG = 3.15;
+  const polyW = [[0.45,0.45],[3.0,0.35],[5.65,0.8],[5.68,3.5],[5.25,5.62],[2.2,5.68],[0.35,4.85],[0.32,2.0]];
   const polyQ = polyW.map(function(pt){
-    return P(cxG + (pt[0] - cxG) * shrink, cyG + (pt[1] - cyG) * shrink, 0.028);
+    return P(cxG + (pt[0] - cxG) * shrink, cyG + (pt[1] - cyG) * shrink, 0.03);
   });
+  const cxCenter = P(cxG, cyG, 0.03);
+  ctx.save();
   const pathPoly = function(extraSc){
     const n = polyQ.length;
-    const sc = function(pt){ return [(pt[0] - cxCenter[0]) * extraSc + cxCenter[0], (pt[1] - cxCenter[1]) * extraSc + cxCenter[1]]; };
-    const midPt = function(a, b){ return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
     ctx.beginPath();
-    const startMid = sc(midPt(polyQ[0], polyQ[1]));
-    ctx.moveTo(startMid[0], startMid[1]);
+    const p0 = polyQ[0], p1 = polyQ[1];
+    const mx0 = (p0[0] + p1[0]) / 2, my0 = (p0[1] + p1[1]) / 2;
+    ctx.moveTo((mx0 - cxCenter[0]) * extraSc + cxCenter[0], (my0 - cxCenter[1]) * extraSc + cxCenter[1]);
     for (let i = 1; i <= n; i++){
       const cur = polyQ[i % n], nxt = polyQ[(i + 1) % n];
-      const endMid = sc(midPt(cur, nxt)), ctrl = sc(cur);
-      ctx.quadraticCurveTo(ctrl[0], ctrl[1], endMid[0], endMid[1]);
+      const ex = ((cur[0] + nxt[0]) / 2 - cxCenter[0]) * extraSc + cxCenter[0];
+      const ey = ((cur[1] + nxt[1]) / 2 - cxCenter[1]) * extraSc + cxCenter[1];
+      const ccx = (cur[0] - cxCenter[0]) * extraSc + cxCenter[0];
+      const ccy = (cur[1] - cxCenter[1]) * extraSc + cxCenter[1];
+      ctx.quadraticCurveTo(ccx, ccy, ex, ey);
     }
     ctx.closePath();
   };
-  // 外圈多层羽化淡边，过渡柔和不生硬
-  for (let k = 4; k >= 1; k--){
-    pathPoly(1 + k * 0.03);
-    ctx.fillStyle = 'rgba(126,190,238,' + (env * 0.028 * rise).toFixed(3) + ')';
+  // 外沿水痕晕染
+  for (let kk = 3; kk >= 1; kk--){
+    pathPoly(1 + kk * 0.025);
+    ctx.fillStyle = mud ? ('rgba(112,76,38,' + (k * 0.07 * rise).toFixed(3) + ')') : ('rgba(42,122,196,' + (k * 0.08 * rise).toFixed(3) + ')');
     ctx.fill();
   }
   pathPoly(1);
-  ctx.fillStyle = 'rgba(84,156,218,' + (0.20 * env * rise).toFixed(3) + ')';
+  ctx.fillStyle = mud ? ('rgba(126,86,42,' + (0.72 * k * rise).toFixed(3) + ')') : ('rgba(44,124,204,' + (0.56 * k * rise).toFixed(3) + ')');
   ctx.fill();
+
   ctx.save();
   pathPoly(1);
   ctx.clip();
-  // 清水浅蓝径向反光（透出水下地板纹理）
-  const cp = P(cxG - 0.6, cyG - 0.5, 0.03);
-  const grd = ctx.createRadialGradient(cp[0] - 30, cp[1] - 18, 10, cp[0], cp[1], 240);
-  grd.addColorStop(0, 'rgba(196,232,255,' + (0.26 * env * rise).toFixed(3) + ')');
-  grd.addColorStop(0.6, 'rgba(112,178,232,' + (0.10 * env * rise).toFixed(3) + ')');
-  grd.addColorStop(1, 'rgba(84,156,218,0)');
+  const cp = P(cxG - 0.9, cyG - 0.9, 0.032);
+  const grd = ctx.createRadialGradient(cp[0], cp[1], 10, cp[0], cp[1], 250);
+  grd.addColorStop(0, mud ? ('rgba(196,150,92,' + (0.38 * k * rise).toFixed(3) + ')') : ('rgba(148,220,255,' + (0.42 * k * rise).toFixed(3) + ')'));
+  grd.addColorStop(1, 'rgba(30,96,170,0)');
   ctx.fillStyle = grd;
   ctx.fillRect(-200, -200, 1600, 1400);
 
-  // 水面细微波光弧带
-  for (let i = 0; i < 7; i++){
-    const gx = cxG - 3.6 + ((i * 1.2 + sec * 0.32) % 7.6) * shrink;
-    const gy = cyG - 2.8 + i * 0.92;
-    const q0 = P(gx - 0.8, gy, 0.032), q1 = P(gx, gy - 0.18, 0.032), q2 = P(gx + 0.8, gy, 0.032);
-    ctx.strokeStyle = 'rgba(232,248,255,' + (0.34 * env * rise * (0.6 + 0.4 * Math.sin(t * 2 + i))).toFixed(3) + ')';
-    ctx.lineWidth = 1.35;
-    ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.quadraticCurveTo(q1[0], q1[1], q2[0], q2[1]); ctx.stroke();
+  // 波光亮带与暗色水纹交替（合批）
+  for (let pass = 0; pass < 2; pass++){
+    ctx.strokeStyle = pass === 0
+      ? (mud ? ('rgba(86,56,26,' + (0.32 * k * rise).toFixed(3) + ')') : ('rgba(24,86,160,' + (0.32 * k * rise).toFixed(3) + ')'))
+      : (mud ? ('rgba(242,204,146,' + (0.52 * k * rise).toFixed(3) + ')') : ('rgba(228,248,255,' + (0.62 * k * rise).toFixed(3) + ')'));
+    ctx.lineWidth = pass === 0 ? 3.2 : 1.8; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 9; i++){
+      const gx = cxG - 2.6 + ((i * 0.85 + sec * 0.32 + pass * 0.3) % 5.2) * shrink;
+      const gy = cyG - 2.4 + i * 0.58;
+      const q0 = P(gx - 0.62, gy, 0.034), q1 = P(gx, gy - 0.14, 0.034), q2 = P(gx + 0.62, gy, 0.034);
+      ctx.moveTo(q0[0], q0[1]); ctx.quadraticCurveTo(q1[0], q1[1], q2[0], q2[1]);
+    }
+    ctx.stroke();
   }
-  // 雨滴落入水面的涟漪
+
+  // 涟漪扩散圈
+  ctx.strokeStyle = mud ? ('rgba(240,204,150,' + (0.55 * k * rise).toFixed(3) + ')') : ('rgba(232,248,255,' + (0.65 * k * rise).toFixed(3) + ')');
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
   for (let i = 0; i < 16; i++){
-    const ph = ((sec * (0.36 + dsHash(i + 5) * 0.3) + dsHash(i + 7)) % 1);
-    const gx = cxG + (dsHash(i + 3) - 0.5) * 8.8 * shrink;
-    const gy = cyG + (dsHash(i + 13) - 0.5) * 7.6 * shrink;
-    const q = P(gx, gy, 0.034);
-    ctx.strokeStyle = 'rgba(234,248,255,' + (env * (1 - ph) * 0.52 * rise).toFixed(3) + ')';
-    ctx.lineWidth = 1.15;
-    ctx.beginPath(); ctx.ellipse(q[0], q[1], 3 + ph * 13, 1.4 + ph * 5.2, 0, 0, Math.PI * 2); ctx.stroke();
+    const ph = ((sec * (0.5 + dsHash(i + 5) * 0.35) + dsHash(i + 7)) % 1);
+    const gx = cxG + (dsHash(i + 3) - 0.5) * 4.6 * shrink;
+    const gy = cyG + (dsHash(i + 13) - 0.5) * 4.2 * shrink;
+    const q = P(gx, gy, 0.036);
+    const rr = 2 + ph * (mud ? 8 : 13);
+    ctx.moveTo(q[0] + rr, q[1]); ctx.ellipse(q[0], q[1], rr, rr * 0.42, 0, 0, Math.PI * 2);
   }
-  // 漂着的小树叶与细枝
-  for (let i = 0; i < 6; i++){
-    const gx = cxG + Math.sin(t * 0.32 + i * 1.9) * 2.8 * shrink + (i - 2.5) * 0.9;
-    const gy = cyG + Math.cos(t * 0.26 + i * 1.4) * 2.1 * shrink + (i % 2 ? 0.7 : -0.6);
+  ctx.stroke();
+
+  // 漂浮杂物
+  for (let i = 0; i < 7; i++){
+    const gx = cxG + Math.sin(t * 0.32 + i * 1.9) * 1.9 * shrink + (i - 3) * 0.5;
+    const gy = cyG + Math.cos(t * 0.26 + i * 1.4) * 1.5 * shrink;
     const q = P(gx, gy, 0.04);
-    ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(Math.sin(t * 1.2 + i) * 0.4);
-    ctx.globalAlpha = env * 0.78 * rise;
-    ctx.fillStyle = i % 2 ? '#cfa16c' : '#7fb462';
-    ctx.beginPath(); ctx.moveTo(-5, 0); ctx.quadraticCurveTo(0, -3.2, 5, 0); ctx.quadraticCurveTo(0, 3.2, -5, 0); ctx.fill();
+    ctx.save(); ctx.translate(q[0], q[1]); ctx.rotate(Math.sin(t * 1.2 + i) * 0.5 + i);
+    ctx.globalAlpha = k * 0.9 * rise;
+    if (mud){
+      ctx.fillStyle = i % 2 ? '#4e341c' : '#8e6a40';
+      ctx.fillRect(-7, -2.4, 14, 4.8);
+    } else {
+      ctx.fillStyle = i % 2 ? '#d8a566' : '#6ea84e';
+      ctx.strokeStyle = 'rgba(40,70,30,0.5)'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(-6, 0); ctx.quadraticCurveTo(0, -4, 6, 0); ctx.quadraticCurveTo(0, 4, -6, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     ctx.restore();
   }
   ctx.restore();
   ctx.restore();
 }
-
+function drawDisasterFloodRain(v){
+  dsDrawSlantRain(v.sec, v.k * 0.95, TYPHOON_RAIN_LAYERS, 1.05);
+}
 function drawDisasterBlackout(v){
-  const env = v.env, t = v.t, after = v.after;
-  const cycle = 2400;
+  const k = v.k, t = v.t, after = v.after;
+  // 弹窗期间约 3.2s 一轮双闪，处理后余波绝不白光频闪
+  const cycle = 3200;
   const ph = v.e % cycle;
   let flash = 0;
   if (!after){
-    if (ph < 70) flash = 1;
-    else if (ph < 135) flash = 0.22;
-    else if (ph < 220) flash = 0.86;
-    else if (ph < 285) flash = 0.10;
-  } else if (v.post < 520 && v.e - v.post < 950){
-    flash = 0.16 * (1 - Math.min(1, v.post / 520));
+    if (ph < 60) flash = 1;
+    else if (ph < 125) flash = 0.2;
+    else if (ph < 195) flash = 0.85;
+    else if (ph < 255) flash = 0.1;
   }
-  flash *= env;
-  const postDarkFade = after ? (1 - dsEase(Math.min(1, Math.max(0, v.post) / 2600))) : 1;
-  const dark = 0.45 * env * (1 - flash * 0.82) * postDarkFade;
+  flash *= k;
+  const postDarkFade = after ? k : 1;
+  const dark = 0.46 * postDarkFade * (1 - flash * 0.82);
   ctx.save();
-  // 雷雨斜雨（铺满全画布，余波随雨停迅速衰减）
-  const rainK = after ? (1 - dsEase(Math.min(1, Math.max(0, v.post) / 1400))) : 1;
-  if (rainK > 0.02){
+  // 雷雨斜雨（合批），余波随 k 衰减
+  if (k > 0.02){
     ctx.lineCap = 'round';
-    for (let i = 0; i < 78; i++){
+    ctx.strokeStyle = 'rgba(176,210,245,' + (0.26 * k).toFixed(3) + ')';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    const n = Math.round(76 * k);
+    for (let i = 0; i < n; i++){
       const x = bgX - 40 + ((i * 67.3 + v.e * 0.48) % (bgW + 100));
       const y = bgY - 40 + ((i * 43.1 + v.e * 1.25) % (bgH + 90));
-      ctx.strokeStyle = 'rgba(176,210,245,' + (0.24 * env * rainK).toFixed(3) + ')';
-      ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 6.5, y - 26); ctx.stroke();
+      ctx.moveTo(x, y); ctx.lineTo(x - 9, y - 24);
     }
+    ctx.stroke();
   }
-  // 停电暗场
   ctx.fillStyle = 'rgba(4,8,20,' + dark.toFixed(3) + ')';
   fillStageRect();
 
-  // 分叉闪电：顶部蓝白辉光 + 外光晕 + 亮白主芯 + 多级细枝
   if (flash > 0.18){
-    const boltId = Math.floor(v.e / cycle);
-    const bx = bgX + bgW * (boltId % 2 ? 0.24 : 0.72);
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    glow(bx, bgY + bgH * 0.12, bgW * 0.55, '168,212,255', flash * 0.42);
-    ctx.restore();
-
-    const seedBase = boltId * 31 + (after ? 0 : 0);
-    const mainPts = [];
-    let x = bx, y = bgY - 10;
-    const segs = 17, yEnd = bgY + bgH * 0.56;
-    for (let i = 0; i <= segs; i++){
-      mainPts.push([x, y]);
-      x += (dsHash(i * 3.7 + seedBase) * 2 - 1) * 26;
-      y += (yEnd - bgY) / segs;
-    }
-    const branches = [];
-    for (let b = 0; b < 3; b++){
-      const startIdx = 4 + b * 4;
-      const p0 = mainPts[startIdx];
-      if (!p0) continue;
-      const pts = [[p0[0], p0[1]]];
-      let px = p0[0], py = p0[1];
-      const dir = b % 2 ? 1 : -1;
-      for (let k = 1; k <= 5; k++){
-        px += dir * (8 + dsHash(k + b * 9) * 18);
-        py += 12 + dsHash(k + b * 13) * 14;
-        pts.push([px, py]);
-      }
-      branches.push(pts);
-    }
-    const strokeSet = function(w, style, blur){
-      ctx.save();
-      ctx.strokeStyle = style; ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      if (blur){ ctx.shadowColor = 'rgba(150,205,255,.95)'; ctx.shadowBlur = blur; }
-      ctx.beginPath();
-      mainPts.forEach(function(pt, idx){ if (idx === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]); });
-      ctx.stroke();
-      ctx.lineWidth = w * 0.55;
-      branches.forEach(function(br){
-        ctx.beginPath();
-        br.forEach(function(pt, idx){ if (idx === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]); });
-        ctx.stroke();
-      });
-      ctx.restore();
-    };
-    strokeSet(9, 'rgba(120,185,255,' + (0.32 * Math.min(1, flash)).toFixed(3) + ')', 0);
-    strokeSet(4.4, 'rgba(190,226,255,' + (0.72 * Math.min(1, flash)).toFixed(3) + ')', 18);
-    strokeSet(1.7, 'rgba(248,253,255,' + Math.min(1, flash * 1.4).toFixed(3) + ')', 0);
+    drawLightningBolt(v.e, flash);
   }
-  // 小禾身边的应急暖光（烛光感）
+  // 应急暖光（处理后随暗场一起柔和淡出）
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const cq = P(Math.max(1, Math.min(11, state.cat.x)), Math.max(1, Math.min(9, state.cat.y)), 0.8);
-  const ga = env * postDarkFade * (0.17 + 0.025 * Math.sin(t * 9) + 0.015 * Math.sin(t * 23));
+  const cq = P(Math.max(1, Math.min(6, state.cat.x)), Math.max(1, Math.min(6, state.cat.y)), 0.8);
+  const ga = k * postDarkFade * (0.17 + 0.025 * Math.sin(t * 9) + 0.015 * Math.sin(t * 23));
   glow(cq[0], cq[1] - 12, 95, '255,182,92', ga);
   glow(cq[0], cq[1] - 12, 24, '255,238,190', ga * 1.1);
   ctx.restore();
 
-  // 四周柔和暗角（在房间中央留清透视野）
-  const roomMid = P(5.2, 5.6, 1.0);
+  const roomMid = P(3.0, 3.0, 1.0);
   const vg = ctx.createRadialGradient(roomMid[0], roomMid[1], 100, roomMid[0], roomMid[1], Math.max(viewW, bgH) * 0.62);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(0,0,0,' + (0.38 * env * postDarkFade).toFixed(3) + ')');
+  vg.addColorStop(1, 'rgba(0,0,0,' + (0.34 * postDarkFade).toFixed(3) + ')');
   ctx.fillStyle = vg;
   fillStageRect();
+  ctx.restore();
+}
+
+function drawLightningBolt(ms, flash){
+  const boltId = Math.floor(ms / (ms < 2900 ? 2900 : 2900));
+  drawLightningBoltAt(ms, flash, boltId % 2 ? 0.24 : 0.72);
+}
+function drawLightningBoltAt(ms, flash, xRatio){
+  const boltId = Math.floor(ms / 1000);
+  const bx = bgX + bgW * xRatio;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  glow(bx, bgY + bgH * 0.12, bgW * 0.55, '168,212,255', flash * 0.42);
+  ctx.restore();
+
+  const seedBase = boltId * 37 + 11;
+  const mainPts = [];
+  let x = bx, y = bgY - 10;
+  const segs = 17, yEnd = bgY + bgH * 0.58;
+  for (let i = 0; i <= segs; i++){
+    mainPts.push([x, y]);
+    x += (dsHash(i * 3.7 + seedBase) * 2 - 1) * 26;
+    y += (yEnd - bgY) / segs;
+  }
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const drawAll = function(){
+    ctx.beginPath();
+    mainPts.forEach(function(pt, idx){ if (idx === 0) ctx.moveTo(pt[0], pt[1]); else ctx.lineTo(pt[0], pt[1]); });
+    ctx.stroke();
+    ctx.lineWidth *= 0.55;
+    ctx.beginPath();
+    for (let b = 0; b < 3; b++){
+      const p0 = mainPts[4 + b * 4];
+      if (!p0) continue;
+      let px = p0[0], py = p0[1];
+      ctx.moveTo(px, py);
+      const dir = b % 2 ? 1 : -1;
+      for (let kk = 1; kk <= 5; kk++){
+        px += dir * (8 + dsHash(kk + b * 9 + b) * 18);
+        py += 12 + dsHash(kk + b * 13) * 14;
+        ctx.lineTo(px, py);
+      }
+    }
+    ctx.stroke();
+  };
+  ctx.strokeStyle = 'rgba(120,185,255,' + (0.32 * Math.min(1, flash)).toFixed(3) + ')'; ctx.lineWidth = 9; drawAll();
+  ctx.shadowColor = 'rgba(150,205,255,.95)'; ctx.shadowBlur = 16;
+  ctx.strokeStyle = 'rgba(190,226,255,' + (0.72 * Math.min(1, flash)).toFixed(3) + ')'; ctx.lineWidth = 4.2; drawAll();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(248,253,255,' + Math.min(1, flash * 1.4).toFixed(3) + ')'; ctx.lineWidth = 1.7; drawAll();
+  ctx.restore();
+}
+
+// 右后墙大窗放射状裂纹（与 drawHomeDamageWall 玻璃裂纹坐标同源 P(x, 0, z)）
+const WIN_CRACK_LIST = [
+  [[4.16,2.26],[3.95,2.04],[4.04,1.84],[3.80,1.60]],
+  [[4.16,2.26],[4.27,1.96],[4.12,1.76],[4.22,1.46]],
+  [[4.16,2.26],[3.84,2.18],[3.64,2.28],[3.40,2.12]],
+  [[4.16,2.26],[4.28,2.42],[4.18,2.62]],
+  [[4.16,2.26],[3.98,2.44],[3.78,2.52]],
+  [[3.95,2.04],[3.72,1.96],[3.60,1.78]]
+];
+function drawWindowGlassCracks(alpha, grow){
+  if (alpha <= 0.01) return;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const nMax = Math.max(2, Math.ceil(WIN_CRACK_LIST.length * grow));
+  for (let pass = 0; pass < 2; pass++){
+    ctx.beginPath();
+    for (let c = 0; c < nMax; c++){
+      const arr = WIN_CRACK_LIST[c];
+      for (let i = 0; i < arr.length; i++){
+        const q = P(arr[i][0], 0, arr[i][1]);
+        if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+      }
+    }
+    // 额外从撞击点放射的 6 条细裂线
+    for (let r = 0; r < 6; r++){
+      const ang = r * 1.047 + 0.3;
+      const pts = [[4.16, 2.26], [4.16 + Math.cos(ang)*0.24, 2.26 + Math.sin(ang)*0.2], [4.16 + Math.cos(ang+0.15)*0.45, 2.26 + Math.sin(ang+0.15)*0.38]];
+      for (let i = 0; i < 3; i++){
+        const q = P(pts[i][0], 0, pts[i][1]);
+        if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+      }
+    }
+    if (pass === 0){
+      ctx.strokeStyle = 'rgba(12,24,44,' + (0.9 * alpha).toFixed(3) + ')';
+      ctx.lineWidth = 3.1;
+    } else {
+      ctx.strokeStyle = 'rgba(244,252,255,' + (0.98 * alpha).toFixed(3) + ')';
+      ctx.lineWidth = 1.5;
+    }
+    ctx.stroke();
+  }
+  const c0 = P(4.16, 0, 2.26);
+  ctx.fillStyle = 'rgba(255,255,255,' + (0.95 * alpha).toFixed(3) + ')';
+  ctx.beginPath(); ctx.arc(c0[0], c0[1], 3.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawDisasterThunder(v){
+  const k = v.k, sec = v.sec, e = v.e, after = v.after;
+  ctx.save();
+  const cycle = 2900;
+  const ph = e % cycle;
+  let flash = 0;
+  if (!after){
+    if (e < 110) flash = 1;
+    else if (e < 165) flash = 0.24;
+    else if (e < 245) flash = 0.9;
+    else if (e >= 620 && e < 735) flash = 1;
+    else if (e >= 735 && e < 790) flash = 0.28;
+    else if (e >= 790 && e < 875) flash = 0.92;
+    else if (e >= 950){
+      const ph2 = (e - 950) % cycle;
+      if (ph2 < 75) flash = 1;
+      else if (ph2 < 135) flash = 0.22;
+      else if (ph2 < 215) flash = 0.88;
+    }
+  } else if (v.post < 360){
+    flash = 0.45 * (1 - v.post / 360);
+  }
+  flash *= k;
+
+  // 雷雨薄雨氛围（合批，不盖死画面）
+  dsDrawSlantRain(sec, k * 0.5, [TYPHOON_RAIN_LAYERS[0]], 0.9);
+
+  if (flash > 0.05){
+    ctx.save();
+    ctx.fillStyle = 'rgba(196,224,255,' + (0.14 * flash).toFixed(3) + ')';
+    fillStageRect();
+    ctx.restore();
+  }
+  if (flash > 0.18){
+    drawLightningBoltAt(e, flash, flash > 0.8 ? 0.36 : 0.66);
+  }
+
+  // 窗玻璃裂纹在雷击后 0.18s 迅速炸开显现，余波保持并随 k 渐隐交接给持久损伤
+  const crackGrow = after ? 1 : dsEase((e % cycle < 600 ? (e % cycle) : 600) / 180);
+  const crackA = after ? k : Math.min(1, k * 1.2);
+  drawWindowGlassCracks(crackA, crackGrow);
+
+  // 震落的细碎玻璃晶点闪光（余波减少）
+  const n = Math.round(16 * k);
+  for (let i = 0; i < n; i++){
+    const fallPh = ((sec * 0.65 + dsHash(i + 3)) % 1);
+    const w = P(3.35 + dsHash(i + 5) * 1.05, 0.12 + dsHash(i + 9) * 0.5, Math.max(0.05, (1 - fallPh) * 1.8));
+    ctx.fillStyle = 'rgba(235,248,255,' + (k * (0.8 - fallPh * 0.6)).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(w[0], w[1], 1.1 + dsHash(i + 2) * 1.1, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.restore();
 }
 
 function drawDisasterHail(v){
-  const env = v.env, sec = v.e / 1000, after = v.after;
-  const k = after ? (0.10 + 0.18 * (v.sFade || 0.6)) : 1;
+  const k = v.k, sec = v.sec, after = v.after;
+  const big = v.eid === 'heavyHail' ? 1.42 : 1;
+  const kInt = k;
   ctx.save();
-  // 冰蓝冷色顶部渐变（余波快速变淡）
   const cg = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
-  const coldA = after ? 0.11 : 0.20;
-  cg.addColorStop(0, 'rgba(132,186,236,' + (coldA * env).toFixed(3) + ')');
-  cg.addColorStop(1, 'rgba(132,186,236,' + (coldA * 0.2 * env).toFixed(3) + ')');
-  ctx.fillStyle = cg;
-  fillStageRect();
+  cg.addColorStop(0, 'rgba(96,162,228,' + (0.26 * kInt).toFixed(3) + ')');
+  cg.addColorStop(1, 'rgba(120,182,238,' + (0.08 * kInt).toFixed(3) + ')');
+  ctx.fillStyle = cg; fillStageRect();
 
-  // 晶莹冰球（近大远小、高光点、尾部与真实速度矢量一致的短促尾迹）
-  const n = Math.round(150 * k);
+  const n = Math.round(155 * kInt);
+  const spr = getHailSprite();
+  for (let pass = 0; pass < 2; pass++){
+    ctx.strokeStyle = pass === 0 ? ('rgba(74,138,206,' + (0.36 * kInt).toFixed(3) + ')') : ('rgba(240,252,255,' + (0.72 * kInt).toFixed(3) + ')');
+    ctx.lineWidth = pass === 0 ? 3.2 : 1.6; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < n; i++){
+      const sp = 0.8 + dsHash(i + 1) * 0.55;
+      const vx = 135 * sp, vy = 780 * sp;
+      const x = bgX - 60 + ((i * 73.1 + sec * vx) % (bgW + 160));
+      const y = bgY - 50 + ((i * 41.7 + sec * vy) % (bgH + 140));
+      ctx.moveTo(x - vx * 0.02, y - vy * 0.02); ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
   for (let i = 0; i < n; i++){
     const sp = 0.8 + dsHash(i + 1) * 0.55;
-    const vx = 135 * sp, vy = 760 * sp;
-    const spanW = bgW + 160, spanH = bgH + 140;
-    const x = bgX - 60 + ((i * 73.1 + sec * vx) % spanW);
-    const y = bgY - 50 + ((i * 41.7 + sec * vy) % spanH);
-    const r = 2.2 + dsHash(i + 3) * 3.6;
-    const tl = after ? 0.010 : 0.020;
-    ctx.strokeStyle = 'rgba(226,244,255,' + (0.25 * env).toFixed(3) + ')';
-    ctx.lineWidth = Math.max(0.9, r * 0.38); ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x - vx * 0.004, y - vy * 0.004); ctx.lineTo(x - vx * tl, y - vy * tl); ctx.stroke();
-
-    const g = ctx.createRadialGradient(x - r * 0.34, y - r * 0.36, r * 0.08, x, y, r);
-    g.addColorStop(0, 'rgba(255,255,255,' + (0.98 * env).toFixed(3) + ')');
-    g.addColorStop(0.45, 'rgba(224,244,255,' + (0.94 * env).toFixed(3) + ')');
-    g.addColorStop(1, 'rgba(122,182,228,' + (0.88 * env).toFixed(3) + ')');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    const vx = 135 * sp, vy = 780 * sp;
+    const x = bgX - 60 + ((i * 73.1 + sec * vx) % (bgW + 160));
+    const y = bgY - 50 + ((i * 41.7 + sec * vy) % (bgH + 140));
+    const r = (3.6 + dsHash(i + 3) * 4.4) * big;
+    ctx.globalAlpha = Math.min(1, kInt * 1.15);
+    ctx.drawImage(spr, x - r * 1.1, y - r * 1.1, r * 2.2, r * 2.2);
   }
+  ctx.globalAlpha = 1;
 
-  // 落地溅起的小碎冰星点（抛物线弹开）
-  for (let i = 0; i < 16; i++){
-    const ph = ((sec * 1.5 + dsHash(i + 1)) % 1);
-    const q = P(2.0 + dsHash(i + 9) * 9.2, 6.4 + dsHash(i + 15) * 5.0, 0.03);
-    for (let j = -1; j <= 1; j++){
-      const sx = q[0] + j * ph * 12, sy = q[1] - Math.sin(ph * Math.PI) * 9 + ph * 2;
-      ctx.fillStyle = 'rgba(240,250,255,' + ((1 - ph) * 0.88 * env).toFixed(3) + ')';
-      ctx.beginPath(); ctx.arc(sx, sy, 1.35, 0, Math.PI * 2); ctx.fill();
+  drawWindowGlassCracks(kInt * (after ? 0.88 : 0.85), 1);
+
+  const dotN = Math.round((after ? 60 * k : 80) * kInt);
+  for (let pass = 0; pass < 2; pass++){
+    ctx.fillStyle = pass === 0 ? ('rgba(92,152,212,' + (0.7 * kInt).toFixed(3) + ')') : ('rgba(248,254,255,' + (0.92 * kInt).toFixed(3) + ')');
+    ctx.beginPath();
+    for (let i = 0; i < dotN; i++){
+      const gx = 0.6 + dsHash(i * 2.3 + 5) * 5.0, gy = 0.8 + dsHash(i * 3.1 + 7) * 4.6;
+      const q = P(gx, gy, 0.028);
+      const rr = (pass === 0 ? 2.5 : 1.4) + dsHash(i + 2) * (pass === 0 ? 1.4 : 0.8);
+      ctx.moveTo(q[0] + rr, q[1]); ctx.arc(q[0], q[1], rr, 0, Math.PI * 2);
     }
-  }
-  // 地面细密碎冰晶颗粒（不是白云团）
-  const dotN = after ? 28 : 70;
-  for (let i = 0; i < dotN; i++){
-    const gx = 1.6 + dsHash(i * 2.3 + 5) * 9.6, gy = 7.6 + dsHash(i * 3.1 + 7) * 4.2;
-    const q = P(gx, gy, 0.026);
-    ctx.fillStyle = 'rgba(232,247,255,' + (env * (after ? 0.42 : 0.68)).toFixed(3) + ')';
-    ctx.beginPath(); ctx.arc(q[0], q[1], 0.9 + dsHash(i + 2) * 1.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fill();
   }
   ctx.restore();
 }
+function drawDisasterSnow(v){
+  const k = v.k, sec = v.sec, t = v.t, after = v.after;
+  const isCold = v.eid === 'coldSnap';
+  ctx.save();
+  const cg = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
+  cg.addColorStop(0, isCold ? ('rgba(118,174,232,' + (0.30 * k).toFixed(3) + ')') : ('rgba(146,196,246,' + (0.26 * k).toFixed(3) + ')'));
+  cg.addColorStop(1, 'rgba(186,222,252,' + (0.12 * k).toFixed(3) + ')');
+  ctx.fillStyle = cg; fillStageRect();
 
+  const acc = after ? k : (0.38 + 0.62 * dsEase(Math.min(1, v.e / 1500)));
+  const snowK = k * acc;
+  if (snowK > 0.02 && H > 0){
+    // 厚雪檐多边形：顶面微鼓 + 前沿垂下雪舌，蓝色阴影底边勾勒
+    const drawSnowCap = function(isRight){
+      const steps = 28;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++){
+        const u = (i / steps) * 6;
+        const th = (0.24 + 0.08 * Math.sin(u * 2.4) + 0.04 * Math.cos(u * 5.1)) * snowK;
+        const q = isRight ? P(u, -0.12, H + th * 0.75) : P(-0.12, u, H + th * 0.75);
+        if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+      }
+      for (let i = steps; i >= 0; i--){
+        const u = (i / steps) * 6;
+        const sag = (0.11 + 0.07 * Math.abs(Math.sin(u * 3.7))) * snowK;
+        const q = isRight ? P(u, 0.04, H - sag) : P(0.04, u, H - sag);
+        ctx.lineTo(q[0], q[1]);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(252,254,255,' + Math.min(1, 0.98 * snowK * 1.4).toFixed(3) + ')';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(124,164,210,' + (0.85 * snowK).toFixed(3) + ')';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    };
+    drawSnowCap(true);
+    drawSnowCap(false);
+
+    // 檐口粗冰凌（冰蓝主体 + 白色亮芯）
+    for (let pass = 0; pass < 2; pass++){
+      ctx.beginPath();
+      for (let i = 0; i < 30; i++){
+        const u = 0.18 + (i % 15) * 0.4 + dsHash(i + 4) * 0.14;
+        const isR = i < 15;
+        const topQ = isR ? P(u, 0.02, H - 0.06) : P(0.02, u, H - 0.06);
+        const len = (13 + dsHash(i + 11) * 26) * Math.min(1, snowK * 1.4);
+        const hw = pass === 0 ? 3.4 : 1.4;
+        ctx.moveTo(topQ[0] - hw, topQ[1]);
+        ctx.lineTo(topQ[0] + hw, topQ[1]);
+        ctx.lineTo(topQ[0], topQ[1] + len);
+        ctx.closePath();
+      }
+      ctx.fillStyle = pass === 0 ? ('rgba(156,214,248,' + (0.92 * snowK).toFixed(3) + ')') : ('rgba(255,255,255,' + (0.92 * snowK).toFixed(3) + ')');
+      ctx.fill();
+    }
+  }
+
+  // 鹅毛大雪片
+  const n = Math.round(185 * k);
+  const spr = getSnowSprite();
+  for (let i = 0; i < n; i++){
+    const depth = dsHash(i + 19);
+    const sp = 0.65 + dsHash(i + 1) * 0.6;
+    const fall = 105 + depth * 105;
+    const drift = 42 + depth * 34;
+    const x = bgX - 50 + ((i * 67.3 + sec * drift * sp) % (bgW + 120)) + Math.sin(t * 1.6 + i) * 14;
+    const y = bgY - 40 + ((i * 39.7 + sec * fall * sp) % (bgH + 110));
+    const r = 3.2 + depth * 5.6;
+    ctx.globalAlpha = Math.min(1, k * 1.1);
+    ctx.drawImage(spr, x - r, y - r, r * 2, r * 2);
+  }
+  ctx.globalAlpha = 1;
+
+  // 寒潮冻雨：额外冰粒斜线（深蓝边白芯，明确「冻雨」而非冰雹）
+  if (isCold && k > 0.03){
+    ctx.lineCap = 'round';
+    for (let pass = 0; pass < 2; pass++){
+      ctx.strokeStyle = pass === 0 ? ('rgba(84,152,214,' + (0.42 * k).toFixed(3) + ')') : ('rgba(240,252,255,' + (0.78 * k).toFixed(3) + ')');
+      ctx.lineWidth = pass === 0 ? 2.8 : 1.4;
+      ctx.beginPath();
+      const icN = Math.round(60 * k);
+      for (let i = 0; i < icN; i++){
+        const x = bgX + ((i * 83.1 + sec * 250) % bgW);
+        const y = bgY + ((i * 57.7 + sec * 920) % bgH);
+        ctx.moveTo(x, y); ctx.lineTo(x - 3.5, y - 16);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function drawDisasterHeat(v){
+  const k = v.k, sec = v.sec, t = v.t;
+  ctx.save();
+  const hg = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
+  hg.addColorStop(0, 'rgba(255,170,48,' + (0.34 * k).toFixed(3) + ')');
+  hg.addColorStop(0.5, 'rgba(255,132,36,' + (0.20 * k).toFixed(3) + ')');
+  hg.addColorStop(1, 'rgba(226,82,24,' + (0.16 * k).toFixed(3) + ')');
+  ctx.fillStyle = hg; fillStageRect();
+
+  const sunX = bgX + bgW * 0.18, sunY = bgY + 54;
+  dsSoftEllipse(sunX, sunY, 210, 165, '255,208,86', 0.46 * k);
+  dsSoftEllipse(sunX, sunY, 95, 86, '255,246,192', 0.42 * k);
+
+  // 上升热浪扭曲波纹（暖金与橙红双层）
+  for (let pass = 0; pass < 2; pass++){
+    ctx.strokeStyle = pass === 0 ? ('rgba(255,126,28,' + (0.28 * k).toFixed(3) + ')') : ('rgba(255,232,158,' + (0.46 * k).toFixed(3) + ')');
+    ctx.lineWidth = pass === 0 ? 5.5 : 2.2; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++){
+      const baseX = bgX + bgW * (0.07 + (i % 8) * 0.12);
+      const ph = (sec * 0.38 + i * 0.13) % 1;
+      const y0 = bgY + bgH * (0.94 - ph * 0.72);
+      for (let seg = 0; seg < 6; seg++){
+        const yy = y0 - seg * 8;
+        const xx = baseX + Math.sin(yy * 0.06 + t * 5 + i) * 8;
+        if (seg === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+      }
+    }
+    ctx.stroke();
+  }
+
+  // 右后墙热烤焦黑龟裂纹（带焦褐底色晕染 + 粗主裂缝 + 细分叉）
+  const grow = v.after ? 1 : dsEase(Math.min(1, v.e / 1400));
+  const crList = [
+    [[1.75,2.68],[1.92,2.28],[1.72,1.92],[1.98,1.52],[1.85,1.22]],
+    [[1.72,1.92],[1.35,1.72],[1.14,1.38]],
+    [[1.92,2.28],[2.34,2.08],[2.62,1.72]],
+    [[1.98,1.52],[2.32,1.36],[2.48,1.08]],
+    [[5.12,2.62],[4.95,2.28],[5.15,1.92],[4.98,1.62]],
+    [[4.95,2.28],[4.62,2.12],[4.44,1.86]]
+  ];
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let pass = 0; pass < 3; pass++){
+    ctx.beginPath();
+    for (let c = 0; c < crList.length; c++){
+      const arr = crList[c];
+      const nPts = Math.max(2, Math.ceil(arr.length * grow));
+      for (let j = 0; j < nPts; j++){
+        const q = P(arr[j][0], 0.012, arr[j][1]);
+        if (j === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+      }
+    }
+    if (pass === 0){ ctx.strokeStyle = 'rgba(126,58,18,' + (0.28 * k).toFixed(3) + ')'; ctx.lineWidth = 9; }
+    else if (pass === 1){ ctx.strokeStyle = 'rgba(38,20,10,' + (0.92 * k).toFixed(3) + ')'; ctx.lineWidth = 3.1; }
+    else { ctx.strokeStyle = 'rgba(255,186,92,' + (0.45 * k).toFixed(3) + ')'; ctx.lineWidth = 1; }
+    ctx.stroke();
+  }
+  for (let i = 0; i < 20; i++){
+    const ph = (sec * 0.25 + dsHash(i + 8)) % 1;
+    const x = bgX + dsHash(i + 3) * bgW;
+    const y = bgY + bgH * (0.9 - ph * 0.75);
+    dsSoftEllipse(x, y, 24, 38, '255,200,96', 0.12 * k * Math.sin(ph * Math.PI));
+  }
+  ctx.restore();
+}
 function drawDisasterDust(v){
-  const env = v.env, sec = v.e / 1000, after = v.after;
-  const k = after ? 0.5 : 1;
+  const k = v.k, sec = v.sec, after = v.after;
   ctx.save();
   const skyG = ctx.createLinearGradient(0, bgY, 0, bgY + bgH);
-  skyG.addColorStop(0, 'rgba(214,164,96,' + (0.20 * env).toFixed(3) + ')');
-  skyG.addColorStop(1, 'rgba(196,144,82,' + (0.10 * env).toFixed(3) + ')');
-  ctx.fillStyle = skyG;
-  fillStageRect();
+  skyG.addColorStop(0, 'rgba(214,164,96,' + (0.22 * k).toFixed(3) + ')');
+  skyG.addColorStop(1, 'rgba(196,144,82,' + (0.11 * k).toFixed(3) + ')');
+  ctx.fillStyle = skyG; fillStageRect();
 
-  // 柔边沙尘雾带（从左向右偏上吹？统一风向：沙粒向右吹，雾团也向右）
-  for (let i = 0; i < 14; i++){
+  for (let i = 0; i < 12; i++){
     const ph = ((sec * 0.2 * (0.7 + dsHash(i + 2) * 0.5) + dsHash(i + 17)) % 1);
     const x = bgX - 120 + ph * (bgW + 240);
     const y = bgY + 40 + dsHash(i + 5) * (bgH - 80);
-    const a = env * (after ? 0.08 : 0.15) * (0.6 + dsHash(i + 11) * 0.4) * Math.sin(ph * Math.PI);
-    dsSoftEllipse(x, y, 150 + dsHash(i + 7) * 120, 46 + dsHash(i + 9) * 32, '228,186,118', a);
+    const a = k * (after ? 0.10 : 0.16) * Math.sin(ph * Math.PI);
+    dsSoftEllipse(x, y, 150 + dsHash(i + 7) * 110, 44 + dsHash(i + 9) * 30, '228,186,118', a);
   }
-  // 沙粒：往右吹（x 增大），线尾在左侧，方向一致，铺满全画布高度
-  const n = Math.round(110 * k);
-  for (let i = 0; i < n; i++){
+  const n = Math.round(105 * k);
+  ctx.strokeStyle = 'rgba(248,218,162,' + (0.38 * k).toFixed(3) + ')';
+  ctx.lineWidth = 1.3; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < n; i += 3){
     const sp = 0.75 + dsHash(i + 1) * 0.6;
     const x = bgX - 40 + ((i * 97.3 + sec * 520 * sp) % (bgW + 100));
     const y = bgY - 20 + ((i * 53.9 + sec * 86 * sp) % (bgH + 40));
-    if (i % 3 === 0){
-      ctx.strokeStyle = 'rgba(248,218,162,' + (0.36 * env).toFixed(3) + ')';
-      ctx.lineWidth = 1.3; ctx.lineCap = 'round';
-      const len = 9 + dsHash(i + 4) * 11;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len, y - len * 0.12); ctx.stroke();
-    } else {
-      ctx.fillStyle = 'rgba(244,210,150,' + (0.46 * env).toFixed(3) + ')';
-      ctx.beginPath(); ctx.arc(x, y, 1.1 + dsHash(i + 8) * 0.9, 0, Math.PI * 2); ctx.fill();
-    }
+    const len = 10 + dsHash(i + 4) * 10;
+    ctx.moveTo(x, y); ctx.lineTo(x - len, y - len * 0.12);
   }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(244,210,150,' + (0.5 * k).toFixed(3) + ')';
+  ctx.beginPath();
+  for (let i = 0; i < n; i++){
+    if (i % 3 === 0) continue;
+    const sp = 0.75 + dsHash(i + 1) * 0.6;
+    const x = bgX - 40 + ((i * 97.3 + sec * 520 * sp) % (bgW + 100));
+    const y = bgY - 20 + ((i * 53.9 + sec * 86 * sp) % (bgH + 40));
+    const r = 1.1 + dsHash(i + 8) * 0.9;
+    ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
+  }
+  ctx.fill();
   ctx.restore();
 }
 
 function drawDisasterThief(v){
-  const env = v.env, t = v.t, after = v.after;
-  const k = after ? 0.55 : 1;
+  const k = v.k, t = v.t, after = v.after;
   ctx.save();
-  const roomMidT = P(5.2, 5.6, 1.0);
+  const roomMidT = P(3.0, 3.0, 1.0);
   const vg = ctx.createRadialGradient(roomMidT[0], roomMidT[1], 120, roomMidT[0], roomMidT[1], Math.max(viewW, bgH) * 0.6);
   vg.addColorStop(0, 'rgba(0,0,0,0)');
-  vg.addColorStop(1, 'rgba(6,10,24,' + (0.34 * env).toFixed(3) + ')');
-  ctx.fillStyle = vg;
-  fillStageRect();
+  vg.addColorStop(1, 'rgba(6,10,24,' + (0.34 * k).toFixed(3) + ')');
+  ctx.fillStyle = vg; fillStageRect();
 
-  // 手电扫光与地面光斑
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const beam = function(x0, y0, dir, len, spread, alpha, off){
@@ -14009,111 +14533,124 @@ function drawDisasterThief(v){
     g.addColorStop(1, 'rgba(255,244,206,0)');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill();
-    const ex = x0 + Math.cos(ang) * len * 0.86, ey = y0 + Math.sin(ang) * len * 0.86;
-    dsSoftEllipse(ex, ey, 42, 18, '255,244,206', alpha * 0.9);
+    dsSoftEllipse(x0 + Math.cos(ang) * len * 0.86, y0 + Math.sin(ang) * len * 0.86, 42, 18, '255,244,206', alpha * 0.9);
   };
-  const bwL = P(1.2, 3.4, 1.35), bwR = P(10.2, 3.6, 1.45);
-  beam(bwL[0] - 70, bwL[1] - 40, 1, 300, 0.095, 0.14 * env * k, 0);
-  beam(bwR[0] + 60, bwR[1] - 30, -1, 290, 0.09, 0.11 * env * k, 2.1);
+  const bwL = P(1.2, 3.4, 1.35), bwR = P(5.2, 0.4, 1.45);
+  beam(bwL[0] - 50, bwL[1] - 30, 1, 280, 0.095, 0.14 * k, 0);
+  beam(bwR[0] + 40, bwR[1] - 20, -1, 270, 0.09, 0.11 * k, 2.1);
   ctx.restore();
 
-  // 门锁处急促闪烁的细微警示光
-  const dq = P(1.1, 4.85, 0.52);
+  const dq = P(0.1, 4.85, 0.52);
   const pulse = 0.5 + 0.5 * Math.sin(t * 12);
-  glow(dq[0], dq[1], 22, '255,92,72', env * k * (0.14 + 0.34 * pulse));
-  ctx.fillStyle = 'rgba(255,196,170,' + (env * k * (0.35 + 0.6 * pulse)).toFixed(3) + ')';
+  glow(dq[0], dq[1], 22, '255,92,72', k * (0.14 + 0.34 * pulse));
+  ctx.fillStyle = 'rgba(255,196,170,' + (k * (0.35 + 0.6 * pulse)).toFixed(3) + ')';
   ctx.beginPath(); ctx.arc(dq[0], dq[1], 2.1, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
 
+// 装修电钻：裂纹与火花贴在右后墙墙面上（不再悬在半空 y=7.55）
 function drawDisasterDrill(v){
-  const env = v.env, sec = v.e / 1000, after = v.after;
-  const W = P(4.42, 7.55, 1.55);
+  const k = v.k, sec = v.sec, after = v.after;
   ctx.save();
   const grow = after ? 1 : dsEase(v.e / 900);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(42,26,16,' + (0.68 * env).toFixed(3) + ')';
-  ctx.lineWidth = 2.4;
-  const pts = [[0,0],[-12,15],[-5,28],[-20,44],[-13,58],[4,70]];
+  ctx.strokeStyle = 'rgba(42,26,16,' + (0.78 * k).toFixed(3) + ')';
+  ctx.lineWidth = 2.2;
+  const pts = [[4.62,2.2],[4.48,1.95],[4.68,1.74],[4.42,1.5],[4.58,1.28]];
   ctx.beginPath();
   for (let i = 0; i < pts.length; i++){
-    const x = W[0] + pts[i][0] * grow, y = W[1] + pts[i][1] * grow;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    const x = pts[0][0] + (pts[i][0] - pts[0][0]) * grow, z = pts[0][1] + (pts[i][1] - pts[0][1]) * grow;
+    const q = P(x, 0.01, z);
+    if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
   }
   ctx.stroke();
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(W[0] - 5 * grow, W[1] + 28 * grow); ctx.lineTo(W[0] + 14 * grow, W[1] + 38 * grow); ctx.lineTo(W[0] + 20 * grow, W[1] + 50 * grow);
-  ctx.moveTo(W[0] - 12 * grow, W[1] + 15 * grow); ctx.lineTo(W[0] - 26 * grow, W[1] + 24 * grow);
-  ctx.stroke();
 
-  dsDrawDust(env, sec, after ? 10 : 22, '#d6cab8', 0.3, after ? 0.4 : 0.65);
+  dsDrawDust(k, sec, after ? 10 : 20, '#d6cab8', 0.3, after ? 0.42 : 0.62);
+  ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const b = (sec % 0.24) / 0.24;
-  if (b < 0.62){
-    ctx.globalAlpha = env * (1 - b / 0.62);
-    glow(W[0], W[1], 38, '255,190,90', 0.48);
-    ctx.strokeStyle = 'rgba(255,232,168,.92)';
-    ctx.lineWidth = 1.4;
+  const W = P(4.62, 0.02, 2.2);
+  if (b < 0.62 && k > 0.05){
+    ctx.globalAlpha = k * (1 - b / 0.62);
+    glow(W[0], W[1], 36, '255,190,90', 0.5);
+    ctx.strokeStyle = 'rgba(255,232,168,.95)'; ctx.lineWidth = 1.4;
     const seed = Math.floor(sec / 0.24);
+    ctx.beginPath();
     for (let i = 0; i < 10; i++){
       const ang = dsHash(i + seed * 5) * Math.PI * 2;
       const len = (7 + dsHash(i + 5) * 16) * (0.5 + b);
-      ctx.beginPath(); ctx.moveTo(W[0], W[1]);
-      ctx.lineTo(W[0] + Math.cos(ang) * len, W[1] + Math.sin(ang) * len); ctx.stroke();
+      ctx.moveTo(W[0], W[1]); ctx.lineTo(W[0] + Math.cos(ang) * len, W[1] + Math.sin(ang) * len);
     }
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
   ctx.restore();
-  dsSoftEllipse(P(4.72, 8.05, 0.02)[0], P(4.72, 8.05, 0.02)[1], 40, 13, '212,200,182', env * (after ? 0.22 : 0.18));
+  ctx.restore();
 }
 
 function drawDisasterGas(v){
-  const env = v.env, sec = v.e / 1000, t = v.t, after = v.after;
+  const k = v.k, sec = v.sec, t = v.t, after = v.after;
   const O = P(5.4, 9.45, 0.82);
-  const k = after ? 0.5 : 1;
   ctx.save();
-  ctx.fillStyle = 'rgba(214,236,220,' + (0.055 * env).toFixed(3) + ')';
-  fillStageRect();
-  glow(O[0], O[1], 72, '190,226,170', env * 0.14 * k);
+  ctx.fillStyle = 'rgba(214,236,220,' + (0.055 * k).toFixed(3) + ')'; fillStageRect();
+  glow(O[0], O[1], 72, '190,226,170', k * 0.14);
 
-  // 从泄漏口缓缓上升的柔和 S 形气流丝带（平滑曲线 + 渐隐色带，绝无锯齿折线）
   for (let s = 0; s < 3; s++){
-    for (let seg = 0; seg < 14; seg++){
-      const ph0 = ((seg / 14 + sec * 0.14 + s * 0.19) % 1);
+    for (let seg = 0; seg < 12; seg++){
+      const ph0 = ((seg / 12 + sec * 0.14 + s * 0.19) % 1);
       const y = O[1] - ph0 * 120;
       const x = O[0] + (s - 1) * 10 + Math.sin(ph0 * 6.2 + s * 1.7 + sec * 1.2) * (8 + ph0 * 16);
       const r = 10 + ph0 * 22;
-      const a = env * (0.16 * Math.sin(ph0 * Math.PI)) * k;
-      dsSoftEllipse(x, y, r, r * 1.25, '234,248,238', a);
+      dsSoftEllipse(x, y, r, r * 1.25, '234,248,238', 0.16 * Math.sin(ph0 * Math.PI) * k);
     }
   }
-  // 环境空气中极淡的柔雾
   for (let i = 0; i < 5; i++){
     const x = bgX + bgW * (0.14 + i * 0.2) + Math.sin(t * 0.45 + i * 1.6) * 60;
     const y = bgY + bgH * (0.32 + (i % 2) * 0.26) + Math.cos(t * 0.4 + i) * 30;
-    dsSoftEllipse(x, y, 140, 90, '210,236,206', env * (after ? 0.04 : 0.07));
-  }
-  // 细小上升微尘反光点
-  for (let i = 0; i < 22; i++){
-    const ph = ((sec * 0.18 * (0.7 + dsHash(i) * 0.6) + dsHash(i + 9)) % 1);
-    const x = O[0] + (dsHash(i + 3) - 0.5) * 160 + Math.sin(ph * 8 + i) * 12;
-    const y = O[1] + 10 - ph * 150;
-    ctx.fillStyle = 'rgba(240,252,236,' + (env * Math.sin(ph * Math.PI) * 0.42).toFixed(3) + ')';
-    ctx.beginPath(); ctx.arc(x, y, 1.2 + dsHash(i + 7) * 1.1, 0, Math.PI * 2); ctx.fill();
+    dsSoftEllipse(x, y, 140, 90, '210,236,206', k * (after ? 0.035 : 0.07));
   }
   ctx.restore();
 }
 
+function drawDisasterOutdoorGround(now){
+  const v = getDisasterVisual(now);
+  if (!v || viewFloor !== 0) return;
+  if (v.fx !== 'snow' || v.k <= 0.02) return;
+  ctx.save();
+  const acc = v.after ? v.k : dsEase(Math.min(1, v.e / 1500));
+  const a = 0.86 * v.k * acc;
+  // 院子草地 x 8..12 覆雪毯
+  ctx.beginPath();
+  const polyG = [[8.05,0.25],[11.85,0.3],[12.05,4.9],[10.4,5.7],[8.1,5.5]];
+  polyG.forEach(function(pt, i){ const q = P(pt[0], pt[1], 0.03); if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]); });
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(248,253,255,' + a.toFixed(3) + ')';
+  ctx.fill();
+  // 草地上的淡蓝雪影斑块（柔和层次）
+  ctx.globalAlpha = 0.24 * v.k;
+  for (let i = 0; i < 6; i++){
+    const q = P(8.5 + dsHash(i + 3) * 3.0, 0.8 + dsHash(i + 9) * 4.2, 0.032);
+    ctx.fillStyle = '#9cc4ea';
+    ctx.beginPath(); ctx.ellipse(q[0], q[1], 18, 7, 0.4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
 function drawDisasterScene(now){
   const v = getDisasterVisual(now);
   if (!v) return;
+  drawDisasterOutdoorGround(now);
   if (v.fx === 'quake') drawDisasterQuake(v);
   else if (v.fx === 'fire') drawDisasterFire(v);
   else if (v.fx === 'typhoon') drawDisasterTyphoon(v);
-
+  else if (v.fx === 'tornado') drawDisasterTornado(v);
+  else if (v.fx === 'gale') drawDisasterGale(v);
+  else if (v.fx === 'flood' || v.fx === 'mudflow') drawDisasterFloodRain(v);
   else if (v.fx === 'blackout') drawDisasterBlackout(v);
+  else if (v.fx === 'thunder') drawDisasterThunder(v);
   else if (v.fx === 'hail') drawDisasterHail(v);
+  else if (v.fx === 'snow') drawDisasterSnow(v);
+  else if (v.fx === 'heat') drawDisasterHeat(v);
   else if (v.fx === 'dust') drawDisasterDust(v);
   else if (v.fx === 'thief') drawDisasterThief(v);
   else if (v.fx === 'drill') drawDisasterDrill(v);
@@ -15355,14 +15892,18 @@ function runSleepDayBreak(seq, sleepClock){
     const nightStorm = nextWeather === 'storm' || nextWeather === 'typhoon';
     const wsOld = ensureWeekStats();
     state.day++;
-    // 银行利息：活期按当天挂牌年化计息；定期按存入时锁定的年化到期一次付息并转回活期
-    let fixedMatured = 0;
+    // 银行利息：活期按当日终活期余额与当天挂牌年化计息（次日起可见昨日结息明细）；定期锁定年化到期付息
+    let fixedMatured = 0, demandItPaid = 0;
     {
       const sb0 = Number(state.bankSave) || 0;
       if (sb0 > 0){
-        const it0 = sb0 * bankRatesForDay(finishedDay).demand / 365;
+        const rateD = bankRatesForDay(finishedDay).demand;
+        const it0 = sb0 * rateD / 365;
         state.bankSave = Math.round((sb0 + it0) * 10000) / 10000;
-        state.bankInterest = Math.round(((Number(state.bankInterest) || 0) + it0) * 100) / 100;
+        state.bankInterest = Math.round(((Number(state.bankInterest) || 0) + it0) * 10000) / 10000;
+        demandItPaid = it0;
+        state.bankLastIt = Math.round(it0 * 10000) / 10000;
+        state.bankLastRate = rateD;
       }
       const fx0 = Math.floor(Number(state.bankFixed) || 0);
       const ft0 = Math.floor(Number(state.bankFixedTerm) || 0), fs0 = Math.floor(Number(state.bankFixedStart) || 0);
@@ -15517,7 +16058,7 @@ function runSleepDayBreak(seq, sleepClock){
     const loanNote = (state.houseOwned && state.houseLoanDaily > 0 && (loanPaid || loanMissed))
       ? (' · 房贷 -' + loanPaid + (loanMissed ? '（欠 ' + loanMissed + '）' : ''))
       : '';
-    const financeNote = '补贴 +' + subsidy + ' 💰 · ' + rentNote + ' · 水电 -' + bill.utilities + ' · 杂费 -' + upkeep + loanNote + (shortfall ? '（欠 ' + shortfall + '）' : '');
+    const financeNote = '补贴 +' + subsidy + ' 💰 · ' + rentNote + ' · 水电 -' + bill.utilities + ' · 杂费 -' + upkeep + loanNote + (shortfall ? '（欠 ' + shortfall + '）' : '') + (demandItPaid > 0 ? ' · 活期利息 +' + bankFmt2(demandItPaid) + ' 💰' : '');
     const dayHead = '☀️ 第 ' + state.day + ' 天 · ' + wdName + '：';
     if (gotSick){
       const ni = illnessInfo();
@@ -15574,39 +16115,40 @@ function stopDisasterFx(){
   if (disasterFxTimer){ clearTimeout(disasterFxTimer); disasterFxTimer = 0; }
   disasterFxKind = '';
   if (disasterFxEl){
-    disasterFxEl.classList.remove('on');
-    disasterFxEl.classList.remove('fx-quake','fx-fire','fx-typhoon','fx-flood','fx-blackout','fx-hail','fx-dust','fx-thief','fx-drill','fx-gas');
+    disasterFxEl.className = '';
     fadeOutDisasterLayers();
   }
   disasterScene = null;
 }
-function startDisasterScene(fx){
+function startDisasterScene(fx, eid){
   const now = performance.now();
   const f = fx || 'quake';
-  disasterScene = { fx:f, t0:now, until:now + 9200, afterward:false, choiceAt:0 };
+  // 弹窗开启期间灾害场景持续存在，绝不因停留超 9 秒自动消失或重置 t0（洪水不会退掉重涨）
+  disasterScene = { fx:f, eid:eid || '', t0:now, until:now + 3600000, afterward:false, choiceAt:0, startIntensity:0, afterDur:DIS_AFTER_MS };
   showDisasterFx(f, 9200);
 }
 function extendDisasterAftermath(fx){
   const now = performance.now();
+  const curV = getDisasterVisual(now);
   const rNow = currentFloodRise();
   if (!disasterScene){
     const f = fx || 'quake';
-    disasterScene = { fx:f, t0:now, until:now + 3600, afterward:true, choiceAt:now, choiceRise:rNow };
+    disasterScene = { fx:f, eid:'', t0:now - 1500, until:now + DIS_AFTER_MS, afterward:true, choiceAt:now, choiceRise:rNow, startIntensity:1, afterDur:DIS_AFTER_MS };
   } else {
     const d = disasterScene;
     d.choiceRise = rNow;
+    d.startIntensity = curV ? curV.k : 1;
     d.afterward = true;
     d.choiceAt = now;
-    d.until = now + 3600;
+    d.afterDur = DIS_AFTER_MS;
+    d.until = now + DIS_AFTER_MS;
   }
-  // 只清理 DOM 氛围层；Canvas 余波保留到自身 until，由 env 尾段 1.15 秒平滑淡出至 0，不硬切
+  // DOM 氛围层稍后平滑淡出并移除节点；Canvas 余波从当前强度连续衰减至 0
   clearTimeout(disasterFxTimer);
+  disasterFxTimer = 0;
   disasterFxKind = '';
-  disasterFxTimer = setTimeout(function(){
-    disasterFxTimer = 0;
-    if (disasterFxEl) disasterFxEl.classList.remove('on');
-    fadeOutDisasterLayers();
-  }, 900);
+  disasterFxEl.className = '';
+  fadeOutDisasterLayers();
 }
 
 function showDisasterFx(fx, duration){
@@ -15642,13 +16184,9 @@ function showDisasterFx(fx, duration){
   disasterFxEl.className = 'on ' + nextKind;
   clearTimeout(disasterFxTimer);
   disasterFxTimer = setTimeout(function(){
-    if (typeof state !== 'undefined' && state.disasterOpen !== null){
-      const now = performance.now();
-      if (!disasterScene) disasterScene = { fx:fx || 'quake', t0:now, until:now + 7200, afterward:false, choiceAt:0 };
-      else disasterScene.until = Math.max(disasterScene.until, now + 7200);
-      showDisasterFx(fx, 7200);
-      return;
-    }
+    disasterFxTimer = 0;
+    // 弹窗仍在开启：Canvas 场景持续演绎、DOM 氛围层保持现状，绝不重建或闪断
+    if (typeof state !== 'undefined' && state.disasterOpen !== null) return;
     stopDisasterFx();
     if (typeof state !== 'undefined' && state.phase === 'play') updateUI();
   }, duration || 9200);
@@ -15728,7 +16266,7 @@ function triggerDisasterEvent(){
   showMaskSmooth(evtMask);
   _lastDisasterIdx = idx;
   lastEventPopAt = Date.now();
-  startDisasterScene(ev.fx || 'quake');
+  startDisasterScene(ev.fx || 'quake', ev.id || ev.fx);
   Music.sfx('bad');
   updateUI();
   return true;
