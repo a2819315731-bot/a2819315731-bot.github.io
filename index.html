@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231b';
+  var BUILD = '20261231c';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2258,6 +2258,7 @@
 .bkBar{height:6px; margin-top:5px; border-radius:99px; background:rgba(255,240,220,.12); overflow:hidden}
 .bkBar i{display:block; width:0; height:100%; border-radius:99px; background:linear-gradient(90deg,#ffc978,#ffe6a8); transition:width .3s ease}
 .bankPop .bkHouse .huGo{width:100%; margin-top:6px; padding:5px 6px; min-height:28px; font-size:10.5px}
+#fishPill.inDebt{border-color:rgba(255,110,125,.8)!important;}#fishPill.inDebt #fishTxt{color:#ff8f99!important;}#fishPill.inDebt::after{content:'欠';font-size:10px;line-height:1;padding:2px 4px;border-radius:5px;background:rgba(220,60,80,.85);color:#fff;font-style:normal;}
 </style>
 
 <style>
@@ -2493,7 +2494,7 @@ input, textarea{
       <p id="daySub">第1天 · 周一</p>
     </div>
     <div class="grow"></div>
-    <div class="pill"><span>💰</span><b id="fishTxt">24</b></div>
+    <div class="pill" id="fishPill"><span>💰</span><b id="fishTxt">24</b></div>
     <div class="pill gold"><span>🌱</span><b id="stageTxt">初来乍到 · 0</b></div>
     <div class="tools">
       <button class="btn" id="journalBtn" type="button" aria-label="生活记录" title="生活记录"><span class="tIco">📖</span><span class="tLbl">记录</span></button>
@@ -9918,7 +9919,7 @@ function canUpgradeHome(){
   if (!nx) return false;
   if (homeDamageSummary().count) return false;
   const c = careerInfo();
-  return state.level >= nx.reqLevel && c.tier >= nx.reqCareer && bankHaveNow() >= nx.cost;
+  return state.level >= nx.reqLevel && c.tier >= nx.reqCareer;
 }
 // 生活品质档位（0–5）：住房档次、自有房和存款越多，日常开销自然越高，同时吃得更好、洗护更舒服
 function lifeTier(){
@@ -10134,21 +10135,26 @@ function bankFixedInfo(){
   const rate = bankFixedRateNow();
   return { daysLeft: Math.max(0, start + term - state.day), interest: Math.round(f * rate * term / 365) };
 }
-// 统一扣款：先用现金，不够再用活期存款
+// 统一扣款：先用现金，不够再用活期存款；都不够允许倒欠成负现金，后续赚钱自动回正
 function spendMoney(amount){
-  let left = Math.max(0, Math.round(Number(amount) || 0));
-  const total = left;
-  const fromFish = Math.min(Math.floor(state.fish), left);
-  state.fish -= fromFish; left -= fromFish;
+  const total = Math.max(0, Math.round(Number(amount) || 0));
+  if (total <= 0) return 0;
+  const f0 = Math.floor(Number(state.fish) || 0);
+  const fromFish = Math.max(0, Math.min(f0, total));
+  let left = total - fromFish;
   if (left > 0){
-    const sb = Math.floor(Number(state.bankSave) || 0);
+    const sb = Math.max(0, Math.floor(Number(state.bankSave) || 0));
     const fromBank = Math.min(sb, left);
     if (fromBank > 0){
       state.bankSave = Math.max(0, Math.round(((Number(state.bankSave) || 0) - fromBank) * 10000) / 10000);
       left -= fromBank;
     }
   }
-  return total - left;
+  state.fish = (f0 - fromFish) - left;
+  if (f0 >= 0 && state.fish < 0){
+    setTimeout(function(){ if (state.fish < 0) say('💰 钱不够先记账了：欠款 ' + Math.abs(state.fish) + ' 💰，领工资或补贴会自动还清', 3400); }, 60);
+  }
+  return total;
 }
 function bankBusy(){
   if (state.phase !== 'play' || state.busy || state.asleep) return true;
@@ -10403,7 +10409,6 @@ function eduCanStudy(){
   if (state.busy || state.asleep) return { ok:false, why:'忙碌中', fee:fee };
   if (state.illness) return { ok:false, why:'生病静养', fee:fee };
   if (certStudyLeft() <= 0) return { ok:false, why:'今日已满', fee:fee };
-  if (state.fish < fee) return { ok:false, why:'学费不够', fee:fee };
   if ((state.energy || 0) < certEnergyCost() + 7) return { ok:false, why:'精力不足', fee:fee };
   if ((state.satiety || 0) < 20) return { ok:false, why:'先吃饭', fee:fee };
   return { ok:true, why:'', fee:fee };
@@ -10433,8 +10438,7 @@ function applyStudyEduNow(){
   const st = eduState();
   if (st.stage >= EDU_STAGES.length){ updateUI(); save(); return; }
   const cur = EDU_STAGES[st.stage], wasFirst = st.cnt <= 0, fee = eduNextFee().fee;
-  if (state.fish < fee){ say('学费不足，这节课先放下了', 2800); updateUI(); save(); return; }
-  state.fish -= fee;
+  spendMoney(fee);
   econAdd('spend', fee);
   state.energy = Math.max(0, state.energy - certEnergyCost());
   if (state.certStudyDay !== state.day){ state.certStudyDay = state.day; state.certStudyCount = 0; }
@@ -10493,10 +10497,6 @@ function buyCarStage(){
   if (lv >= CAR_STAGES.length){ say('已经换上最好的代步车了。', 2200); return false; }
   const nx = CAR_STAGES[lv], prev = lv > 0 ? CAR_STAGES[lv - 1] : null;
   const diff = nx.cost - (prev ? prev.cost : 0);
-  if (bankHaveNow() < diff){
-    say('买车钱不够，还差 ' + (diff - bankHaveNow()) + ' 💰（现金 + 活期）。', 2600);
-    return false;
-  }
   spendMoney(diff); econAdd('spend', diff);
   state.carLv = nx.lv;
   say(nx.icon + ' 喜提' + nx.name + '！' + (prev ? '旧车置换补差价 -' + diff + '💰' : '全款 -' + diff + '💰') + ' · ' + nx.desc, 4600);
@@ -10528,8 +10528,8 @@ function renderCarCard(){
   if (sEl) sEl.textContent = (cur ? ('置换补差价 ' + diff + '💰（原值抵 ' + prevCost + '）') : ('价格 ' + diff + '💰')) + ' · 换后：' + nx.desc;
   if (fEl) fEl.style.width = Math.min(100, Math.round(have / diff * 100)) + '%';
   if (bEl){
-    bEl.disabled = have < diff;
-    bEl.textContent = have >= diff ? ((cur ? '置换 ' : '买下 ') + nx.name + ' · ' + diff + '💰') : ('钱不够（现金+活期还差 ' + (diff - have) + '💰）');
+    bEl.disabled = false;
+    bEl.textContent = (cur ? '置换 ' : '买下 ') + nx.name + ' · ' + diff + '💰';
   }
 }
 
@@ -10567,7 +10567,6 @@ function certCanStudy(def){
   if (state.illness) return { ok:false, why:'生病静养' };
   if (certStudyLeft() <= 0) return { ok:false, why:'今日已满' };
   const cost = def.costs[lv];
-  if (state.fish < cost) return { ok:false, why:(cost + '💰') };
   if ((state.energy || 0) < certEnergyCost() + 7) return { ok:false, why:'精力不足' };
   if ((state.satiety || 0) < 20) return { ok:false, why:'先吃饭' };
   return { ok:true, why:'' };
@@ -10598,9 +10597,8 @@ function applyStudyCertNow(id){
   const lv = certLv(id);
   if (lv >= def.costs.length){ updateUI(); save(); return; }
   const cost = def.costs[lv];
-  if (state.fish < cost){ say('学费不足，本次备考先停下了', 2800); updateUI(); save(); return; }
   if (!state.certs || typeof state.certs !== 'object') state.certs = { office:0, cook:0, drive:0 };
-  state.fish -= cost; econAdd('spend', cost);
+  spendMoney(cost); econAdd('spend', cost);
   state.energy = Math.max(0, state.energy - certEnergyCost());
   state.certs[id] = lv + 1;
   if (state.certStudyDay !== state.day){ state.certStudyDay = state.day; state.certStudyCount = 0; }
@@ -10871,8 +10869,7 @@ function renderHomeUpPop(){
   if (dmg) bTxt = '房屋有破损，先点上方「房屋耐久」修缮';
   else if (state.level < nx.reqLevel) bTxt = '等级不够（需升到 Lv.' + nx.reqLevel + '）';
   else if (c.tier < nx.reqCareer) bTxt = '职级不够（需「' + careerTierName(nx.reqCareer) + '」）';
-  else if (bankHaveNow() < nx.cost) bTxt = '钱不够（还差 ' + Math.ceil(nx.cost - bankHaveNow()) + '💰）';
-  else { dis = false; if (state.fish < nx.cost) bTxt = '立即扩建 · ' + nx.cost + '💰（用存款）'; }
+  else { dis = false; if (state.fish + (Number(state.bankSave) || 0) < nx.cost) bTxt = '立即扩建 · ' + nx.cost + '💰（可欠费）'; }
   const asUp = state.actSession;
   if (asUp && (asUp.kind === 'homeUp' || asUp.kind === 'villaUp')){
     const pct = asUp.phase === 'do' ? Math.min(99, Math.floor((performance.now() - asUp.t0) / asUp.dur * 100)) : 0;
@@ -11013,7 +11010,7 @@ const JOB_DEFS = [
   {id:'tutor',icon:'✏️',name:'晚间家教',shift:'晚辅',minutes:12,fish:224,xp:48,energy:26,level:8,group:'short',fatigue:9,hunger:11,dirt:1},
   {id:'nightStore',icon:'🌃',name:'便利店夜班',shift:'夜班',minutes:25,fish:252,xp:84,energy:34,level:13,group:'short',nightShift:true,fatigue:22,hunger:15,dirt:2},
   {id:'longDay',icon:'🏪',name:'白班店员',shift:'白班',minutes:45,fish:260,xp:110,energy:34,level:5,reqCareer:2,group:'long',long:true,fatigue:38,hunger:20,dirt:4},
-  {id:'officeDay',icon:'🗂',name:'写字楼行政班',shift:'白班',minutes:55,fish:285,xp:132,energy:30,level:7,reqCareer:2,group:'long',long:true,fatigue:34,hunger:19,dirt:2},
+  {id:'officeDay',icon:'🛎️',name:'午晚连班',shift:'午晚班',minutes:30,fish:340,xp:150,energy:42,level:7,reqCareer:2,group:'long',long:true,sixHours:true,careerFlat:60,fatigue:52,hunger:28,dirt:6},
   {id:'longCook',icon:'🍳',name:'后厨备餐班',shift:'午班',minutes:58,fish:292,xp:144,energy:38,level:10,reqCareer:2,group:'long',long:true,fatigue:42,hunger:23,dirt:5},
   {id:'warehouse',icon:'📦',name:'物流分拣班',shift:'中班',minutes:65,fish:298,xp:158,energy:44,level:13,reqCareer:3,group:'long',long:true,fatigue:55,hunger:26,dirt:6},
   {id:'longNight',icon:'🌙',name:'夜班理货',shift:'夜班',minutes:80,fish:310,xp:180,energy:42,level:9,reqCareer:3,group:'long',long:true,fatigue:70,hunger:24,dirt:5},
@@ -11023,7 +11020,7 @@ function workLimit(){ return 2 + (state.level >= 12 ? 1 : 0); }
 const JOB_SHIFT_WINDOWS = {
   courier:[8*60, 13*60], breakfast:[7*60, 9*60 + 30], cashier:[10*60, 14*60],
   cafe:[13*60, 18*60 + 30], tutor:[18*60, 21*60], nightStore:[20*60 + 30, 22*60 + 30],
-  longDay:[8*60, 17*60], officeDay:[9*60, 18*60], longCook:[10*60, 18*60],
+  longDay:[8*60, 17*60], officeDay:[13*60, 19*60], longCook:[10*60, 18*60],
   warehouse:[14*60, 21*60 + 30], longNight:[19*60, 22*60 + 30], longProject:[9*60, 19*60]
 };
 function jobShiftWindow(j){
@@ -11254,7 +11251,7 @@ function startWork(id){
   fish *= ensureEcon().prod;
   fish *= lk.payMul * sickMul;
   const xp = Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
-  const careerGain = Math.max(1, Math.round(j.minutes * 2 * lk.careerMul * sickMul));
+  const careerGain = Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * lk.careerMul * sickMul));
   let moodHit = 0;
   if (luck === 'rough'){
     moodHit = (sickNow ? 7 : 5) - (itemEff('memoBoard') ? 2 : 0);
@@ -11307,6 +11304,7 @@ function claimWork(){
   const luck = (w.luck === 'great' || w.luck === 'rough') ? w.luck : (w.excellent ? 'great' : 'normal');
   const lk = WORK_LUCK_INFO[luck] || WORK_LUCK_INFO.normal;
   const sickAtWork = !!w.sickWork;
+  const fishBeforePay = Math.floor(state.fish);
   state.fish += w.fish;
   econAdd('income', w.fish);
   const wsClaim = ensureWeekStats();
@@ -11359,6 +11357,7 @@ function claimWork(){
   if (w.excellent) workNote += ' · 优秀 ×1.5';
   if (sickAtWork) workNote += ' · 带病上班 -' + Math.round((1 - (w.sickMul || 1)) * 100) + '%';
   workNote += ' · 心情' + (moodDelta >= 0 ? '+' : '') + moodDelta;
+  if (fishBeforePay < 0) workNote += ' · 抵欠款 ' + Math.min(-fishBeforePay, w.fish) + '💰' + (state.fish < 0 ? '（仍欠 ' + Math.abs(state.fish) + '💰）' : '（已回正）');
   say('🎉 ' + j.name + ' · 工资 +' + w.fish + ' 💰 · 阅历 +' + w.xp + ' · 职业 +' + careerGain + workNote + tiredTip, (promoted || raised) ? 4800 : 3800);
   celebrate('work', { text: '💼 下班领薪 +' + w.fish + '💰' + (promoted ? ' · 升职啦' : (raised ? ' · 涨薪啦' : '')) });
   if (promoted || raised){
@@ -11981,7 +11980,7 @@ function load(rawArg){
     };
     s.day = num(s.day, 1, 999999, 1);
     s.ap = num(s.ap, 0, 5, 0);
-    s.fish = num(s.fish, 0, 1e13, 0);
+    s.fish = num(s.fish, -1e9, 1e13, 0);
     ['satiety','mood','clean','energy'].forEach(function(k){
       const v = (typeof s[k] === 'number' && isFinite(s[k])) ? s[k] : 70;
       s[k] = Math.max(0, Math.min(100, v));
@@ -15660,6 +15659,8 @@ function updateUI(){
   if (daySub.textContent !== dayTxtNow) daySub.textContent = dayTxtNow;
   updateWeatherTag();
   softText(fishTxt, state.fish);
+  const fpEl = document.getElementById('fishPill');
+  if (fpEl) fpEl.classList.toggle('inDebt', state.fish < 0);
   const s = stageOf(state.growth);
   softText(stageTxt, 'Lv.' + state.level + ' · ' + STAGES[s].name);
   const apTotal = Math.max(0, apMax()), apHave = Math.max(0, Math.min(apTotal, state.ap));
@@ -15722,7 +15723,7 @@ function updateUI(){
       if (!dim && a === 'sleep' && state.work) dim = true;
       if (!dim && a !== 'sleep' && a !== 'work'){
         if (state.work || state.ap <= 0) dim = true;
-        else if (a === 'feed' && (state.fish < feedCost || state.satiety >= 98)) dim = true;
+        else if (a === 'feed' && state.satiety >= 98) dim = true;
         else if (a === 'wash' && state.clean >= 98 && fatigueNow() >= 100 && state.energy >= 98) dim = true;
       }
       if (state.illness && SICK_REST_ACTS[a]) dim = true;
@@ -15740,10 +15741,9 @@ function applyEff(eff){
     const v = Number(eff[k]);
     if (!isFinite(v)) continue;
     if (k === 'fish'){
-      const before = state.fish;
-      state.fish = Math.max(0, state.fish + v);
-      const d = state.fish - before;
-      if (d > 0) econAdd('income', d); else if (d < 0) econAdd('spend', -d);
+      const amt = Math.round(v);
+      if (amt < 0){ spendMoney(-amt); econAdd('spend', -amt); }
+      else if (amt > 0){ state.fish += amt; econAdd('income', amt); }
     }
     else if (EFF_STAT_KEYS[k] && typeof state[k] === 'number'){
       state[k] = Math.max(0, Math.min(100, state[k] + v));
@@ -15967,8 +15967,7 @@ function finishActSession(now){
     const isNew = as.kind === 'itemNew';
     if (!it || !state.owned[it.id]){ updateUI(); save(); return; }
     const cost = isNew ? itemNewCost(it) : itemFixCost(it);
-    if (state.fish < cost){ say('钱不够，' + it.name + ' 先不修了'); updateUI(); save(); return; }
-    state.fish -= cost;
+    spendMoney(cost);
     econAdd('spend', cost);
     ensureItemDur()[it.id] = isNew ? 100 : 80;
     renderHouseDurBadge();
@@ -16560,7 +16559,6 @@ function doAction(act){
   if (act === 'feed'){
     const fdAct = feedDeltaNow(clockAtAct);
     const cost = fdAct.cost;
-    if (state.fish < cost){ say((Number(state.bankSave) || 0) >= cost ? '手头现金不够，点下方「存款」从活期取点钱吧。' : '钱不够了…明天才有新补贴'); return false; }
     if (state.satiety >= 98){ say('小禾吃得很饱，实在吃不下了'); return false; }
     const spot = findStandNear(EAT_SPOT[0], EAT_SPOT[1]);
     startActSession({
@@ -16601,20 +16599,17 @@ function applyDailyActResult(kind, d){
   if (kind === 'feed'){
     const fd = d.fx || feedDeltaNow();
     const cost = typeof d.cost === 'number' ? d.cost : fd.cost;
-    if (state.fish >= cost){
-      const bSat = state.satiety || 0, bEn = state.energy || 0, bFish = state.fish;
-      state.fish -= cost;
+    {
+      const bSat = state.satiety || 0, bEn = state.energy || 0;
+      spendMoney(cost);
       econAdd('spend', cost);
       state.satiety = Math.min(100, state.satiety + fd.satiety);
       state.energy = Math.min(100, state.energy + fd.energy);
       spendAp(1, 25);
       recordAction();
-      const rSat = state.satiety - bSat, rEn = state.energy - bEn, rCost = bFish - state.fish;
-      fxMeta = { cost:rCost, gain:rSat, energy:rEn };
-      say((d.say || '小禾吃饱啦') + ' 饱食 ' + pSign(rSat) + '、精力 ' + pSign(rEn) + '、钱 -' + rCost + (w.hat && d.mult === 1 ? '，棒球帽一戴胃口大开' : ''));
-    } else {
-      say('手头现金不够买这顿饭了，去「存款」从活期取点钱吧', 2800);
-      updateUI(); save();
+      const rSat = state.satiety - bSat, rEn = state.energy - bEn;
+      fxMeta = { cost:cost, gain:rSat, energy:rEn };
+      say((d.say || '小禾吃饱啦') + ' 饱食 ' + pSign(rSat) + '、精力 ' + pSign(rEn) + '、钱 -' + cost + (w.hat && d.mult === 1 ? '，棒球帽一戴胃口大开' : '') + (state.fish < 0 ? '（欠款中）' : ''));
     }
   } else if (kind === 'play'){
     const pd = d.fx || playDeltaNow();
@@ -17165,13 +17160,13 @@ let disasterTimer = 0;
 function maybeDisasterEvent(){
   if (state.phase !== 'play' || document.hidden || state.asleep || state.busy || state.work) return false;
   if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
-  let p = 0.52;
+  let p = 0.14;
   const wNow = currentWeather();
-  if (wNow === 'typhoon') p += 0.25;
-  else if (wNow === 'storm') p += 0.18;
-  else if (wNow === 'snow' || wNow === 'windy') p += 0.12;
-  else if (wNow === 'rain' || wNow === 'heatwave') p += 0.08;
-  if (Math.random() >= Math.min(0.92, p)) return false;
+  if (wNow === 'typhoon') p += 0.10;
+  else if (wNow === 'storm') p += 0.07;
+  else if (wNow === 'snow' || wNow === 'windy') p += 0.05;
+  else if (wNow === 'rain' || wNow === 'heatwave') p += 0.03;
+  if (Math.random() >= Math.min(0.28, p)) return false;
   const seq = runSeq;
   let tries = 0;
   const attempt = function(){
@@ -17337,7 +17332,6 @@ function repairCheck(id){
   }
   if (state.ap <= 0){ r.code = 'ap'; r.short = '无行动点'; r.msg = '行动点用完了，睡一觉明天再修。'; return r; }
   if (state.energy < work){ r.code = 'energy'; r.short = '精力不足'; r.msg = '精力不足，修' + def.name + '需要 ' + work + ' 精力，先休息或吃饭。'; return r; }
-  if (bankHaveNow() < info.cost){ r.code = 'fish'; r.short = '差' + (info.cost - bankHaveNow()) + '💰'; r.msg = '钱不足，修缮需要 ' + info.cost + ' 💰（含活期）。'; return r; }
   r.ok = true;
   r.short = '修 ' + info.cost + '💰';
   r.msg = '钱 -' + info.cost + ' · 精力 -' + work + ' · 行动点 -1';
@@ -17356,7 +17350,6 @@ function repairAllCheck(hs){
   }
   if (state.ap < hs.count){ r.code = 'ap'; r.short = '分件修缮'; r.msg = '一键全修需 ' + hs.count + ' 点行动点（当前剩 ' + state.ap + ' 点），可分件修缮。'; return r; }
   if (state.energy < hs.work){ r.code = 'energy'; r.short = '精力不足'; r.msg = '全屋修缮共需 ' + hs.work + ' 精力（当前 ' + state.energy + '），精力不够或可分件修。'; return r; }
-  if (bankHaveNow() < hs.cost){ r.code = 'fish'; r.short = '差钱'; r.msg = '钱不足，全屋修缮共需 ' + hs.cost + ' 💰（含活期，还差 ' + (hs.cost - bankHaveNow()) + ' 💰）。'; return r; }
   r.ok = true; r.short = '修 ' + hs.cost + '💰'; r.msg = '钱 -' + hs.cost + ' · 精力 -' + hs.work + ' · 行动点 -' + hs.count;
   return r;
 }
@@ -17376,7 +17369,6 @@ function repairAllHomeParts(){
 }
 function applyRepairAllHomePartsNow(hs){
   if (!hs || !state.homeDamage) { updateUI(); return; }
-  if (bankHaveNow() < hs.cost){ say('修缮费用不足，先放下工具了', 3000); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(hs.cost); econAdd('spend', hs.cost);
   state.energy = Math.max(0, state.energy - hs.work);
@@ -17409,7 +17401,6 @@ function repairHomePart(id){
 function applyRepairHomePartNow(id, c){
   if (!c || !state.homeDamage || state.homeDamage[id] == null) { updateUI(); return; }
   const def = c.def, info = c.info, work = c.work;
-  if (bankHaveNow() < info.cost){ say('修缮费用不足，先放下工具了', 3000); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(info.cost);
   econAdd('spend', info.cost);
@@ -17441,7 +17432,6 @@ function refurbishCheck(){
   if (state.work){ r.code = 'work'; r.short = '下班再弄'; r.msg = '正在上班，下班领工资后再翻新小屋。'; return r; }
   if (state.ap <= 0){ r.code = 'ap'; r.short = '无行动点'; r.msg = '行动点用完了，睡一觉明天再翻新。'; return r; }
   if (state.energy < work){ r.code = 'energy'; r.short = '精力不足'; r.msg = '精力不足，翻新需要 ' + work + ' 精力，先休息一下。'; return r; }
-  if (bankHaveNow() < cost){ r.code = 'fish'; r.short = '差' + (cost - bankHaveNow()) + '💰'; r.msg = '钱不足，翻新需要 ' + cost + ' 💰（含活期）。'; return r; }
   r.ok = true; r.short = '翻新 ' + cost + '💰'; r.msg = '钱 -' + cost + ' · 精力 -' + work + ' · 行动点 -1，清除日常老化磨损';
   return r;
 }
@@ -17460,7 +17450,6 @@ function doRefurbishHome(){
 }
 function applyRefurbishHomeNow(){
   const cost = refurbishCost();
-  if (bankHaveNow() < cost){ say('手头钱不够，先放下翻新工具了'); updateUI(); save(); return; }
   spendMoney(cost); econAdd('spend', cost);
   state.energy = Math.max(0, state.energy - 8);
   spendAp(1, 20);
@@ -17483,7 +17472,6 @@ function homeCareCheck(){
   if (homeDamageSummary().count > 0){ r.code = 'damaged'; r.short = '先修缮'; r.msg = '小屋有损坏，先修缮再保养。'; return r; }
   if (state.homeCareDay === state.day){ r.code = 'cared'; r.short = '已保养'; r.msg = '今晚已保养，明早不会因天气损屋。'; return r; }
   if (state.ap <= 0){ r.code = 'ap'; r.short = '无行动点'; r.msg = '行动点用完了，睡一觉明天再保养。'; return r; }
-  if (bankHaveNow() < HOME_CARE_COST){ r.code = 'fish'; r.short = '差' + (HOME_CARE_COST - bankHaveNow()) + '💰'; r.msg = '钱不足，保养需要 ' + HOME_CARE_COST + ' 💰（含活期）。'; return r; }
   r.ok = true; r.short = '🛡 保养 ' + HOME_CARE_COST + '💰'; r.msg = '花 ' + HOME_CARE_COST + '💰 + 1 行动点：修好日常老化磨损，今晚天气也不会损坏小屋。';
   return r;
 }
@@ -17513,7 +17501,7 @@ function openSick(){
   const care = state.illness.care || 'none';
   const cost = medCostNow(info), hCost = hospCostNow(info);
   const cashAll = Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0);
-  const poorMed = cashAll < cost, poorHosp = cashAll < hCost;
+  const poorMed = false, poorHosp = false, shortMed = cashAll < cost, shortHosp = cashAll < hCost;
   document.getElementById('sickEmoji').textContent = info.emoji;
   document.getElementById('sickTitle').textContent = info.severe ? '重度虚脱 · 急需就医' : ('小禾得了' + info.name);
   document.getElementById('sickDesc').textContent = info.desc + (info.cause ? '（原因：' + info.cause + '）' : '');
@@ -17536,14 +17524,14 @@ function openSick(){
       buy.querySelector('b').textContent = '重症普通药无效';
       document.getElementById('medCost').textContent = '不能硬扛，必须去医院输液治疗';
       goH.classList.add('urgent');
-      document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 钱不够去医院' : ('🚑 立即去医院输液急救');
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('差 ' + (hCost - cashAll) + '💰 · 先取活期或凑钱') : ('花 ' + hCost + '💰 · 输液治疗+回家睡觉');
+      document.getElementById('goHospital').querySelector('b').textContent = '🚑 立即去医院输液急救';
+      document.getElementById('hospCostTxt').textContent = shortHosp ? ('花 ' + hCost + '💰（钱不够可欠费，先救命）') : ('花 ' + hCost + '💰 · 输液治疗+回家睡觉');
     } else {
       goH.classList.remove('urgent');
-      buy.querySelector('b').textContent = poorMed ? '钱不足' : ('买' + info.med);
-      document.getElementById('medCost').textContent = poorMed ? ('差 ' + (cost - cashAll) + '💰（现金+活期不够）') : ('花 ' + cost + '💰 · 吃药延时过程后睡觉静养');
-      document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 医院钱不够' : ('🏥 去医院输液治疗');
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('差 ' + (hCost - cashAll) + '💰') : ('花 ' + hCost + '💰 · 医院诊疗过程+回家睡觉');
+      buy.querySelector('b').textContent = '买' + info.med;
+      document.getElementById('medCost').textContent = shortMed ? ('花 ' + cost + '💰（钱不够可欠费买药）') : ('花 ' + cost + '💰 · 吃药延时过程后睡觉静养');
+      document.getElementById('goHospital').querySelector('b').textContent = '🏥 去医院输液治疗';
+      document.getElementById('hospCostTxt').textContent = shortHosp ? ('花 ' + hCost + '💰（钱不够可欠费治疗）') : ('花 ' + hCost + '💰 · 医院诊疗过程+回家睡觉');
     }
     buy.disabled = poorMed || !!info.severe;
     goH.disabled = poorHosp;
@@ -17582,9 +17570,6 @@ function medCareStart(){
   }
   if (info.severe){ say('重度虚脱普通药没用，快去医院输液治疗！', 3200); return false; }
   const cost = medCostNow(info);
-  if (Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0) < cost){
-    say('钱不够买药（现金+活期还差 ' + (cost - (Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0))) + '💰）'); return false;
-  }
   const spot = findStandNear(EAT_SPOT[0], EAT_SPOT[1]);
   closeSick();
   startActSession({
@@ -17603,8 +17588,6 @@ function hospitalCareStart(){
     return false;
   }
   const info = illnessInfo(), cost = hospCostNow(info);
-  const cashAll = Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0);
-  if (cashAll < cost){ say('去医院的费用不够（还差 ' + (cost - cashAll) + '💰），先想想办法凑钱吧'); return false; }
   const doorTarget = findStandNear(7.6, 1.8);
   closeSick();
   startActSession({
@@ -17789,7 +17772,7 @@ function renderJournal(){
       const tn = CAREER_TIERS[Math.max(0, Math.min(CAREER_TIERS.length - 1, nxH.reqCareer - 1))].name;
       pips.push('<span class="pip ' + (ci.tier >= nxH.reqCareer ? 'ok' : 'no') + '">职级「' + tn + '」' + (ci.tier >= nxH.reqCareer ? ' ✓' : '') + '</span>');
     }
-    pips.push('<span class="pip ' + (bankHaveNow() >= nxH.cost ? 'ok' : 'no') + '">存款 ' + bankHaveNow() + ' / ' + nxH.cost + '</span>');
+    pips.push('<span class="pip ok">费用 ' + nxH.cost + ' 💰</span>');
     if (hDmg.count) pips.push('<span class="pip no">先修缮小屋</span>');
     reqHtml = pips.join('');
   } else {
@@ -17854,14 +17837,13 @@ function renderVillaSection(){
   if (nx){
     jSetTxt(nameEl, '下一项「' + nx.name + '」');
     jSetTxt(effEl, nx.effect);
-    jSetHtml(reqEl, '<span class="pip ' + (bankHaveNow() >= nx.cost ? 'ok' : 'no') + '">存款 ' + bankHaveNow() + ' / ' + nx.cost + '</span>' +
+    jSetHtml(reqEl, '<span class="pip ok">费用 ' + nx.cost + ' 💰</span>' +
       '<span class="pip">进度 ' + lv + ' / ' + VILLA_STAGES.length + '</span>');
     jSetTxt(sumEl, lv ? ('已生效：' + villaSummaryText(lv)) : '');
     if (state.actSession && state.actSession.kind === 'villaUp'){
       jSetBtn(btn, true, '豪华改造施工中…');
     } else {
-      const have = bankHaveNow();
-      jSetBtn(btn, have < nx.cost || state.busy, have < nx.cost ? ('还差 ' + (nx.cost - have) + ' 💰') : ('开工 · ' + nx.cost + ' 💰'));
+      jSetBtn(btn, !!state.busy, '开工 · ' + nx.cost + ' 💰');
     }
   } else {
     jSetTxt(nameEl, '豪华改造全部完工「理想家宅」');
@@ -17900,9 +17882,9 @@ function renderVillaBanquet(){
   VILLA_BANQUETS.forEach(function(b, i){
     const btn = btns[i];
     if (!btn) return;
-    const dis = done || state.fish < b.cost;
+    const dis = done;
     if (btn.disabled !== dis) btn.disabled = dis;
-    const bTip = done ? '今天已经举办过宴会，明早可再办' : (state.fish < b.cost ? ('还差 ' + (b.cost - state.fish) + ' 💰') : ('举办' + b.name + ' · 花 ' + b.cost + ' 💰'));
+    const bTip = done ? '今天已经举办过宴会，明早可再办' : ('举办' + b.name + ' · 花 ' + b.cost + ' 💰');
     if (btn.title !== bTip) btn.title = bTip;
   });
 }
@@ -17931,7 +17913,7 @@ function upgradeVilla(){
   if (state.phase !== 'play' || state.busy || state.asleep) return false;
   if (!villaUnlocked()) return false;
   const nx = villaNext();
-  if (!nx || bankHaveNow() < nx.cost) return false;
+  if (!nx) return false;
   if (typeof closePopCards === 'function') closePopCards('');
   if (typeof journalMask !== 'undefined' && journalMask) journalMask.classList.remove('show');
   if (viewFloor !== 0) switchSceneFloor(0, true);
@@ -17946,7 +17928,6 @@ function upgradeVilla(){
 }
 function applyVillaUpNow(){
   const nx = villaNext();
-  if (!nx || bankHaveNow() < nx.cost){ say('改造费用不足，施工先停下了', 2800); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(nx.cost);
   econAdd('spend', nx.cost);
@@ -17967,8 +17948,7 @@ function holdVillaBanquet(i){
   if (state.villaBanquetDay === state.day){ say('今天的家庭宴会已经办过啦，明早再来。', 2600); return false; }
   const b = VILLA_BANQUETS[i];
   if (!b) return false;
-  if (state.fish < b.cost){ say('钱不足，还差 ' + (b.cost - state.fish) + ' 💰', 2600); return false; }
-  state.fish -= b.cost;
+  spendMoney(b.cost);
   econAdd('spend', b.cost);
   state.villaBanquetDay = state.day;
   if (b.mood) state.mood = Math.min(100, state.mood + b.mood);
@@ -17991,7 +17971,7 @@ function upgradeHome(){
   const nx = homeNext();
   if (!nx || !canUpgradeHome()) return false;
   const ci = careerInfo();
-  if (state.level < nx.reqLevel || ci.tier < nx.reqCareer || bankHaveNow() < nx.cost) return false;
+  if (state.level < nx.reqLevel || ci.tier < nx.reqCareer) return false;
   const unlockVf = [2,3,4].filter(function(vf){ return UPPER_FLOOR_INFO[vf] && UPPER_FLOOR_INFO[vf].lvReq === nx.lv; })[0] || 0;
   if (typeof closePopCards === 'function') closePopCards('');
   if (typeof journalMask !== 'undefined' && journalMask) journalMask.classList.remove('show');
@@ -18009,7 +17989,6 @@ function upgradeHome(){
 function applyHomeUpNow(data){
   const nx = homeNext();
   if (!nx || !data || nx.lv !== data.lv){ updateUI(); save(); return; }
-  if (bankHaveNow() < nx.cost){ say('扩建费用不足，施工先停下了', 3000); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(nx.cost);
   econAdd('spend', nx.cost);
@@ -18076,7 +18055,7 @@ function applySaveJsonText(text){
   try {
     if (!text || typeof text !== 'string' || text.length > 500000) return false;
     const d = JSON.parse(text);
-    if (!d || d.phase !== 'play' || typeof d.day !== 'number' || !isFinite(d.day) || d.day < 1 || typeof d.fish !== 'number' || !isFinite(d.fish) || d.fish < 0) return false;
+    if (!d || d.phase !== 'play' || typeof d.day !== 'number' || !isFinite(d.day) || d.day < 1 || typeof d.fish !== 'number' || !isFinite(d.fish) || Math.abs(d.fish) > 1e13) return false;
     if (!load(JSON.stringify(d))) return false;
     clearTransientRuntime();
     evtMask.classList.remove('disaster');
@@ -18397,7 +18376,7 @@ function renderWork(animateList){
       else label = '去上班';
       const estPay = Math.round(j.fish * levelPayMul() * (1 + certLv('office') * 0.04 + eduPayBonus() + carPayBonus()) * (1 + ci.bonus) * (1 + (state.talents.work || 0) * 0.10 + (state.worn.backpack ? 0.08 : 0)) * ensureEcon().prod * sickMul);
       const estXp = Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
-      const careerGain = Math.max(1, Math.round(j.minutes * 2 * sickMul));
+      const careerGain = Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * sickMul));
       const row = document.createElement('div'); row.className='jobRow';
       const rowTips = ['🕐 ' + j.shift + ' ' + jobShiftRange(j), '职业 +' + careerGain, '疲劳 -' + fatCost, '饱食 -' + j.hunger];
       if (badCommute) rowTips.push('通勤消耗更大');
@@ -18407,7 +18386,7 @@ function renderWork(animateList){
       if (hungry) rowTips.push('太饿了');
       row.title = locked ? unlock.why : rowTips.join(' · ');
       row.innerHTML =
-        '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+j.minutes+' 分钟<span class="shiftTag">'+(j.shift || '班次')+' '+jobShiftShort(j)+'</span></span></div></div>' +
+        '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+j.minutes+' 分钟<span class="shiftTag">'+(j.sixHours ? '6小时 · ' : '')+(j.shift || '班次')+' '+jobShiftShort(j)+'</span></span></div></div>' +
         '<div class="jobDesc"><em>精力 -'+cost+' · 约 '+estPay+' 💰<br>疲劳-'+fatCost+' · 阅历+'+estXp+' · 职业+'+careerGain+'</em>' +
         (!locked && sickNow ? '<em class="jobLock">🤒 带病上班 · 效率 '+sickPct+'%</em>' : '') +
         (locked ? (unlock.why.indexOf('需 Lv.') === 0 ? '' : '<em class="jobLock">🔒 '+unlock.why+'</em>') : (j.id === 'longNight' || j.nightShift ? '<em class="jobLock">🌙 睡醒恢复少 · 易生病</em>' : '')) + '</div>';
@@ -18553,11 +18532,10 @@ function openVisitor(idx){
   document.getElementById('visitTitle').textContent = v.title;
   document.getElementById('visitDesc').textContent = v.desc;
   const aBtn = document.getElementById('visitA'), bBtn = document.getElementById('visitB');
-  const poorA = visitCashCost(v.a) > state.fish, poorB = visitCashCost(v.b) > state.fish;
-  aBtn.disabled = poorA;
-  aBtn.innerHTML = '<b>' + v.a.label + '</b><i>' + (poorA ? '钱不足' : v.a.tip) + '</i>';
-  bBtn.disabled = poorB;
-  bBtn.innerHTML = '<b>' + v.b.label + '</b><i>' + (poorB ? '钱不足' : v.b.tip) + '</i>';
+  aBtn.disabled = false;
+  aBtn.innerHTML = '<b>' + v.a.label + '</b><i>' + v.a.tip + '</i>';
+  bBtn.disabled = false;
+  bBtn.innerHTML = '<b>' + v.b.label + '</b><i>' + v.b.tip + '</i>';
   showMaskSmooth(visitMask);
   screenFlash('flash-warm');
   wfxAction('open');
@@ -18570,12 +18548,11 @@ function chooseVisit(which){
   const v = VISITORS[visitCur];
   if (!v) return false;
   const opt = which === 0 ? v.a : v.b;
-  if (visitCashCost(opt) > state.fish){ say('钱不够，下次再招待吧…', 2400); return false; }
   visitCur = -1;
   visitMask.classList.remove('show');
-  if (opt.cost){ state.fish -= opt.cost; econAdd('spend', opt.cost); }
+  if (opt.cost){ spendMoney(opt.cost); econAdd('spend', opt.cost); }
   const vEff = Object.assign({}, opt.eff || {});
-  if (vEff.fish < 0){ const pay = -vEff.fish; state.fish = Math.max(0, state.fish - pay); econAdd('spend', pay); delete vEff.fish; }
+  if (vEff.fish < 0){ const pay = -vEff.fish; spendMoney(pay); econAdd('spend', pay); delete vEff.fish; }
   applyEff(vEff);
   if (opt.grow){ state.growth = Math.min(140, state.growth + opt.grow); checkStageUp(); }
   const oldFavor = state.neighborFavor || 0;
@@ -18746,7 +18723,7 @@ function resolveRaid(kind){
       ribbon = '👵 林阿姨又帮了大忙 · 好感 -5';
     } else {
       const loss = raidStealLoss(kind === 'offline' ? 0.7 : 1);
-      if (loss){ state.fish -= loss; econAdd('spend', loss); }
+      if (loss > 0 && state.fish > 0){ const realLoss = Math.min(Math.floor(state.fish), loss); state.fish -= realLoss; econAdd('spend', realLoss); }
       state.clean = Math.max(0, state.clean - 8);
       state.mood = Math.max(0, state.mood - 6);
       state.raidLost = (state.raidLost || 0) + 1;
@@ -18919,7 +18896,6 @@ function itemMaintain(id, mode){
   if (state.busy || state.asleep || state.phase !== 'play') return;
   if (state.work){ say('小禾正在上班，下班回来再修吧。'); return; }
   if (!isNew && itemDurOf(id) >= 80){ say('还不到八成旧，先不用修'); return; }
-  if (state.fish < cost){ say('钱不够，还差 ' + (cost - state.fish) + ' 💰'); return; }
   if (typeof closePopCards === 'function') closePopCards('');
   if (viewFloor !== 0) switchSceneFloor(0, true);
   const ref = itemFixSpotOf(it);
@@ -19006,7 +18982,7 @@ function renderItemFixSec(){
     const fTxt = '修 ' + fc + '💰', nTxt2 = '换新 ' + nc + '💰';
     if (bf.textContent !== fTxt) bf.textContent = fTxt;
     if (bn.textContent !== nTxt2) bn.textContent = nTxt2;
-    const fDis = state.fish < fc, nDis = state.fish < nc;
+    const fDis = false, nDis = false;
     if (bf.disabled !== fDis) bf.disabled = fDis;
     if (bn.disabled !== nDis) bn.disabled = nDis;
     const bfT = '花 ' + fc + ' 钱修理，耐久恢复到 80%', bnT = '旧件折价后花 ' + nc + ' 钱换全新（耐久 100%）';
@@ -19032,7 +19008,7 @@ function renderShop(){
     row.appendChild(ic); row.appendChild(info);
     const btn = document.createElement('button');
     const isDecor = it.type === 'decor';
-    if (!owned){ btn.textContent = it.price + ' 💰'; btn.className = 'sbuy'; btn.disabled = state.fish < it.price; }
+    if (!owned){ btn.textContent = it.price + ' 💰'; btn.className = 'sbuy'; btn.disabled = false; }
     else if (isDecor){ btn.textContent = '已布置'; btn.className = 'soff'; btn.disabled = true; }
     else if (worn){ btn.textContent = '脱下'; btn.className = 'soff'; }
     else { btn.textContent = '穿戴'; btn.className = 'son'; }
@@ -19062,7 +19038,7 @@ function syncShopRows(){
     if (!it || !btn) return false;
     const owned = !!state.owned[it.id], worn = !!state.worn[it.id], isDecor = it.type === 'decor';
     let txt = '', cls = '', dis = false;
-    if (!owned){ txt = it.price + ' 💰'; cls = 'sbuy'; dis = state.fish < it.price; }
+    if (!owned){ txt = it.price + ' 💰'; cls = 'sbuy'; dis = false; }
     else if (isDecor){ txt = '已布置'; cls = 'soff'; dis = true; }
     else if (worn){ txt = '脱下'; cls = 'soff'; }
     else { txt = '穿戴'; cls = 'son'; }
@@ -19087,8 +19063,7 @@ function shopAction(id, srcBtn){
     return;
   }
   if (!state.owned[id]){
-    if (state.fish < it.price){ say('钱不足'); return; }
-    state.fish -= it.price;
+    spendMoney(it.price);
     econAdd('spend', it.price);
     state.owned[id] = true;
     if (it.type === 'decor') _catNav = null;
