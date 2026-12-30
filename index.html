@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231n';
+  var BUILD = '20261231o';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -460,6 +460,9 @@
     #sickMask p{font-size:10.5px; line-height:1.4; margin:0 auto 4px; max-width:330px}
     .sickTip{font-size:9.8px; line-height:1.38; padding:4px 8px; margin-bottom:3px}
     #sickMask .evtBtns{gap:5px; margin-top:6px}
+.sickWorkTip{margin:3px auto 2px; max-width:292px; padding:7px 10px; border-radius:11px; font-size:11px; line-height:1.45; text-align:left; color:#ffe7bd; background:rgba(255,196,112,.12); border:1px solid rgba(255,196,112,.34)}
+#sickKeepWork{border-color:rgba(255,206,120,.65) !important; background:linear-gradient(180deg, rgba(122,88,42,.88), rgba(92,62,28,.92)) !important}
+#sickKeepWork b{color:#fff0d2 !important}
     #sickMask .evtBtns button{padding:5px 9px; gap:1px; border-radius:13px}
     #sickMask .evtBtns button b{font-size:11.5px}
     #sickMask .evtBtns button i{font-size:9px; line-height:1.25}
@@ -2562,7 +2565,9 @@ input, textarea{
         <h2 id="sickTitle">小禾感冒了</h2>
         <p id="sickDesc"></p>
         <div class="sickTip" id="sickTip"></div>
+        <div class="sickWorkTip" id="sickWorkTip" style="display:none"></div>
         <div class="evtBtns">
+          <button id="sickKeepWork" type="button" style="display:none"><b>💼 继续带病上班（不请假）</b><i id="sickKeepWorkSub">不打断本班计时 · 下班照常领工资</i></button>
           <button id="buyMed"><b>买药治疗</b><i id="medCost"></i></button>
           <button id="goHospital" class="medGoBtn"><b>🏥 去医院治疗</b><i id="hospCostTxt"></i></button>
           <button id="skipMed" class="plain"><b>暂不治疗</b><i>先观察，只睡觉不吃药会加重</i></button>
@@ -2594,6 +2599,7 @@ input, textarea{
             <p id="weekendTip"></p>
             <div class="wkTips" id="weekendTips"></div>
           </div>
+          <div id="weekendGigBox"></div>
           <div id="jobList"></div>
         </div>
         <div class="workFoot" style="text-align:center"><button id="workClose" type="button">关闭</button></div>
@@ -11056,14 +11062,16 @@ const JOB_DEFS = [
   {id:'longCook',icon:'🍳',name:'后厨备餐班',shift:'午班',minutes:58,fish:292,xp:144,energy:38,level:10,reqCareer:2,group:'long',long:true,fatigue:42,hunger:23,dirt:5},
   {id:'warehouse',icon:'📦',name:'物流分拣班',shift:'中班',minutes:65,fish:298,xp:158,energy:44,level:13,reqCareer:3,group:'long',long:true,fatigue:55,hunger:26,dirt:6},
   {id:'longNight',icon:'🌙',name:'夜班理货',shift:'夜班',minutes:80,fish:310,xp:180,energy:42,level:9,reqCareer:3,group:'long',long:true,fatigue:70,hunger:24,dirt:5},
-  {id:'longProject',icon:'💻',name:'项目攻坚班',shift:'项目班',minutes:72,fish:318,xp:210,energy:48,level:16,reqCareer:4,group:'long',long:true,fatigue:58,hunger:26,dirt:3}
+  {id:'longProject',icon:'💻',name:'项目攻坚班',shift:'项目班',minutes:72,fish:318,xp:210,energy:48,level:16,reqCareer:4,group:'long',long:true,fatigue:58,hunger:26,dirt:3},
+  {id:'weekendGig',icon:'🧺',name:'市集摆摊兼职',shift:'兼职',minutes:5,fish:215,xp:32,energy:20,level:1,group:'parttime',parttime:true,careerFlat:8,fatigue:14,hunger:12,dirt:3}
 ];
 function workLimit(){ return 2 + (state.level >= 12 ? 1 : 0); }
 const JOB_SHIFT_WINDOWS = {
   courier:[8*60, 13*60], breakfast:[7*60, 9*60 + 30], cashier:[10*60, 14*60],
   cafe:[13*60, 18*60 + 30], tutor:[18*60, 21*60], nightStore:[20*60 + 30, 22*60 + 30],
   longDay:[8*60, 17*60], officeDay:[13*60, 19*60], longCook:[10*60, 18*60],
-  warehouse:[14*60, 21*60 + 30], longNight:[19*60, 22*60 + 30], longProject:[9*60, 19*60]
+  warehouse:[14*60, 21*60 + 30], longNight:[19*60, 22*60 + 30], longProject:[9*60, 19*60],
+  weekendGig:[9*60, 21*60]
 };
 function jobShiftWindow(j){
   const arr = JOB_SHIFT_WINDOWS[j && j.id] || [8*60, 23*60];
@@ -11106,14 +11114,14 @@ function waitForJobShift(id){
 function hasOpenJobNow(){
   if (isWeekend()) return false;
   const clock = currentClockMinutes();
-  return JOB_DEFS.some(function(j){ return jobUnlocked(j).ok && jobTimeStatus(j, clock).state === 'ok'; });
+  return JOB_DEFS.some(function(j){ return !j.parttime && jobUnlocked(j).ok && jobTimeStatus(j, clock).state === 'ok'; });
 }
 function nextJobToday(){
   if (isWeekend()) return null;
   const clock = currentClockMinutes();
   let best = null;
   JOB_DEFS.forEach(function(j){
-    if (!jobUnlocked(j).ok) return;
+    if (j.parttime || !jobUnlocked(j).ok) return;
     const tw = jobTimeStatus(j, clock);
     if (tw.state === 'early' && (!best || tw.start < best.start)) best = { job:j, start:tw.start, end:tw.end, shift:j.shift };
   });
@@ -11261,7 +11269,12 @@ function startWork(id){
   if (state.illness){ const sInf = illnessInfo(); if (sInf && sInf.severe){ say('重度虚脱站都站不稳，不能去上班，快去医院输液！', 3400); if (!isBlocked()) openSick(); return false; } }
   const j = JOB_DEFS.find(function(x){return x.id===id;});
   if (!j || state.work || !jobUnlocked(j).ok) return false;
-  if (isWeekend()){ say('今天是' + weekdayName() + '，周末不上班。'); return false; }
+  if (j.parttime){
+    if (!isWeekend()){ say('兼职只在周六、周日可以报名。', 2600); return false; }
+  } else if (isWeekend()){
+    say('今天是' + weekdayName() + '，正式工休息；想做外快可以报名「市集摆摊兼职」。', 3200);
+    return false;
+  }
   if (fatigueTooLow()){ say('疲劳只剩 ' + fatigueNow() + '/' + statMax() + '，先休息恢复。'); return false; }
   if ((state.satiety || 0) < 20){ say('小禾太饿了，先吃饭再上班。', 3000); return false; }
   if (state.workDay !== state.day){ state.workDay = state.day; state.workCount = 0; }
@@ -11317,7 +11330,7 @@ function startWork(id){
     luck:luck,sickWork:sickNow,sickMul:sickMul,moodHit:moodHit,fatigue:fatCost,raid:raid};
   state.workDay = state.day; state.workCount++;
   wfxAction('workStart');
-  let startMsg = '小禾去上班了：' + j.name;
+  let startMsg = j.parttime ? ('小禾出门做兼职了：' + j.name) : ('小禾去上班了：' + j.name);
   if (sickNow) startMsg += ' · 🤒 带病效率 ' + Math.round(sickMul * 100) + '%';
   if (luck === 'rough') startMsg += ' · 😤 工作不顺，心情 -' + moodHit;
   else if (luck === 'great') startMsg += ' · ✨ 今天很顺利';
@@ -17725,6 +17738,41 @@ function openSick(){
     buy.disabled = poorMed || !!info.severe;
     goH.disabled = poorHosp;
   }
+  const workingNow = !!state.work;
+  const workTipEl = document.getElementById('sickWorkTip');
+  const keepWBtn = document.getElementById('sickKeepWork');
+  const workEnded = workingNow && Date.now() >= state.work.end;
+  if (workTipEl && keepWBtn){
+    if (workingNow){
+      keepWBtn.style.display = 'flex';
+      keepWBtn.querySelector('b').textContent = workEnded ? '💼 下班领工资（先不治病）' : '💼 继续带病上班（不请假）';
+      document.getElementById('sickKeepWorkSub').textContent = workEnded ? '已到下班点 · 领回本班全部工资' : '不打断本班计时 · 下班照常领工资';
+      workTipEl.style.display = 'block';
+      workTipEl.textContent = workEnded
+        ? '💼 本班已到点：点上方「下班领工资」先拿回工资下班；下方治病按钮也会先帮你领薪再去治，不亏工资。'
+        : '💼 正在上班中：推荐点上方「继续带病上班」，绝不打断本班计时。下方带「请假」的按钮会提前结束本班（本班无工资），想清楚再点。';
+    } else {
+      keepWBtn.style.display = 'none';
+      workTipEl.style.display = 'none';
+    }
+  }
+  const skM = document.getElementById('skipMed');
+  if (workingNow){
+    if (care !== 'none'){
+      buy.querySelector('b').textContent = '😴 下班后再睡觉静养';
+      document.getElementById('medCost').textContent = '药已吃过 · 先上班，下班领薪后睡一觉康复';
+    } else if (!info.severe){
+      buy.querySelector('b').textContent = poorMed ? '欠款额度已满' : ('请假买药：' + info.med);
+      if (!poorMed && !workEnded) document.getElementById('medCost').textContent += ' · 提前离岗本班无工资';
+    }
+    if (!poorHosp){
+      document.getElementById('goHospital').querySelector('b').textContent = info.severe ? '🚑 请假去医院急救' : '🏥 请假去医院治疗';
+      if (!workEnded) document.getElementById('hospCostTxt').textContent += ' · 提前离岗无工资';
+    }
+    if (skM){ skM.querySelector('b').textContent = '暂不治疗 · 继续上班'; skM.querySelector('i').textContent = '不打断上班先观察 · 拖着不治可能加重'; }
+  } else if (skM){
+    skM.querySelector('b').textContent = '暂不治疗'; skM.querySelector('i').textContent = '先观察，只睡觉不吃药会加重';
+  }
   document.getElementById('sickMask').classList.add('show');
   screenFlash('flash-red');
   uiSparkAt(innerWidth / 2, innerHeight * 0.42, 7, ['#ff9ab4','#ffe3a0','#b8dcff'], 64);
@@ -17872,6 +17920,18 @@ function applyHospitalCareResult(d){
   Music.sfx('reward');
   progressFeedback(); updateUI(); save();
 }
+function keepWorkingSick(){
+  closeSick();
+  if (state.work && Date.now() >= state.work.end){
+    if (claimWork()) say('到点下班，工资已领到手！现在已下班，可以安心去治病休息了。', 3800);
+    else say('先领工资下班，之后再去治病。', 3000);
+  } else if (state.work){
+    say('没请假：小禾留在岗位继续带病上班（效率降低），下班后再去治病。', 3600);
+  }
+  updateUI(); save();
+  return true;
+}
+document.getElementById('sickKeepWork').addEventListener('click', keepWorkingSick);
 document.getElementById('buyMed').addEventListener('click', buyMedicine);
 document.getElementById('goHospital').addEventListener('click', hospitalCareStart);
 function dismissSick(){
@@ -17886,6 +17946,7 @@ if (sickChipBtn) sickChipBtn.addEventListener('click', function(){
   if (state.phase !== 'play') return;
   if (document.getElementById('sickMask').classList.contains('show')){ closeSick(); return; }
   if (!state.illness) return;
+  ['workMask','shopMask','journalMask'].forEach(function(id){ const el = document.getElementById(id); if (el) el.classList.remove('show'); });
   openSick();
 });
 
@@ -18426,7 +18487,7 @@ function renderWorkStatus(){
   const noJobNow = !working && ls.key === 'day' && !openNow && !nextJob;
   let text = '去上班';
   if (working) text = ready ? '下班领薪' : ('⏱ ' + fmtWorkTime(state.work.end - Date.now()));
-  else if (ls.key === 'weekend') text = '休息日';
+  else if (ls.key === 'weekend') text = weekendGigOpenNow() ? '周末兼职' : '休息日';
   else if (ls.key === 'sick') text = '带病上班';
   else if (ls.key === 'tired') text = '先休息';
   else if (ls.key === 'done') text = '今日已下班';
@@ -18437,7 +18498,7 @@ function renderWorkStatus(){
   if (hint){
     let hHtml = '';
     if (working) hHtml = ready ? '点开领取' : '关游戏也计时';
-    else if (ls.key === 'weekend') hHtml = '周末休息';
+    else if (ls.key === 'weekend') hHtml = weekendGigOpenNow() ? '兼职外快可赚<br>也可纯休息' : '周末休息';
     else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = ii.emoji + ' ' + ii.name + '<br>' + (ii.severe ? '点这去医院治疗' : (state.illness && state.illness.care !== 'none' ? '已治疗·需睡觉' : '效率 ' + Math.round(workSickMul() * 100) + '%')); }
     else if (ls.key === 'tired') hHtml = '疲劳 ' + fatigueNow();
     else if (ls.key === 'done') hHtml = '明天再来';
@@ -18459,6 +18520,56 @@ function renderWorkStatus(){
   updateLifeMini();
 }
 let _jobListKey = '';
+function weekendGigOpenNow(){
+  const j = JOB_DEFS.find(function(x){ return x.id === 'weekendGig'; });
+  return !!(j && isWeekend() && jobTimeStatus(j).state === 'ok');
+}
+function renderWeekendGigCard(box, ctx){
+  const j = JOB_DEFS.find(function(x){ return x.id === 'weekendGig'; });
+  if (!box || !j) return;
+  const ci = careerInfo();
+  const cost = jobEnergyCostNow(j, ctx.badCommute);
+  const fatCost = workFatigueCost(j) + commuteExtraFat(ctx.badCommute) + ctx.sickFat;
+  const full = state.workCount >= workLimit(), tooTired = ctx.fat <= FATIGUE_MIN_OK, hungry = (state.satiety || 0) < 20, exhausted = state.energy < cost;
+  const tw = jobTimeStatus(j), timeBlocked = tw.state !== 'ok';
+  let label;
+  if (state.work) label = state.work.id === j.id ? '兼职中' : '上班中';
+  else if (tooTired) label = '先休息';
+  else if (full) label = '本日名额已满';
+  else if (tw.state === 'early') label = fmtClock(tw.start) + ' 开始';
+  else if (tw.state === 'late') label = '今日已收工';
+  else if (hungry) label = '先吃饭';
+  else if (exhausted) label = '精力不足';
+  else if (ctx.sickNow) label = '带病兼职';
+  else label = '去做兼职';
+  const disabled = !!(state.work || tooTired || full || timeBlocked || hungry || exhausted);
+  const estPay = Math.round(j.fish * levelPayMul() * (1 + certLv('office') * 0.04 + eduPayBonus() + carPayBonus()) * (1 + ci.bonus) * (1 + (state.talents.work || 0) * 0.10 + (state.worn.backpack ? 0.08 : 0)) * ensureEcon().prod * ctx.sickMul);
+  const estXp = Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
+  const careerGain = Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * ctx.sickMul));
+  const sig = [label, disabled, cost, fatCost, estPay, estXp, careerGain, ctx.sickPct].join('|');
+  if (box.dataset.gigSig === sig && box.childElementCount) return;
+  box.dataset.gigSig = sig;
+  box.innerHTML = '';
+  const g = document.createElement('div'); g.className = 'jobGroupTitle'; g.textContent = '🧺 周末兼职 · 自愿报名（周六 · 周日）';
+  box.appendChild(g);
+  const row = document.createElement('div'); row.className = 'jobRow';
+  const rowTips = ['🕐 兼职 ' + jobShiftRange(j), '职业 +' + careerGain, '疲劳 -' + fatCost, '饱食 -' + j.hunger, '计当日班次名额'];
+  if (ctx.badCommute) rowTips.push('通勤消耗更大');
+  if (ctx.sickNow) rowTips.push('带病效率 ' + ctx.sickPct + '%');
+  row.title = rowTips.join(' · ');
+  row.innerHTML =
+    '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+j.minutes+' 分钟<span class="shiftTag">兼职 · 周末可上 '+jobShiftShort(j)+'</span></span></div></div>' +
+    '<div class="jobDesc"><em>精力 -'+cost+' · 约 '+estPay+' 💰<br>疲劳-'+fatCost+' · 阅历+'+estXp+' · 职业+'+careerGain+'</em>' +
+    '<em class="jobLock">仅周六·周日可报名 · 到点领薪</em>' +
+    (ctx.sickNow ? '<em class="jobLock">🤒 带病兼职 · 效率 '+ctx.sickPct+'%</em>' : '') + '</div>';
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.disabled = disabled;
+  b.title = disabled
+    ? (state.work ? '手头这班干完再去' : (tw.state !== 'ok' ? ('兼职时段：' + jobShiftRange(j)) : '当前状态暂不适合兼职，先调整一下'))
+    : ('报名兼职：耗时 ' + j.minutes + ' 分钟，下班领薪（关游戏也计时）');
+  b.addEventListener('click', function(){ const r = startWork(j.id); if (r === false) buttonFeedback(b, 'bad'); });
+  row.appendChild(b);
+  box.appendChild(row);
+}
 function renderWork(animateList){
   if (state.workDay !== state.day){ state.workDay = state.day; state.workCount = 0; }
   if (state.work && !JOB_DEFS.some(function(x){ return x.id === state.work.id; })) state.work = null;
@@ -18571,7 +18682,7 @@ function renderWork(animateList){
     document.getElementById('weekendTitle').textContent = weekdayName() + ' · 休息日';
     document.getElementById('weekendTip').textContent = state.work
       ? '先领上一班工资。'
-      : (fat <= FATIGUE_MIN_OK ? '好好补觉，恢复体力。' : '今天不上班，可以自由吃饭、休闲、洗漱或补觉。');
+      : (fat <= FATIGUE_MIN_OK ? '有点累了，先补觉恢复体力；兼职量力而行。' : '今天正式工休息。想赚外快可报名下方的「市集摆摊兼职」，想休息也能自由吃饭、休闲、补觉。');
     const wsk = ensureWeekStats();
     document.getElementById('weekendTips').innerHTML = wsk.workDays >= 5
       ? '<span>全勤已达 5/5 · 奖 +' + WEEK_FULL_BONUS + ' 💰</span>'
@@ -18581,7 +18692,8 @@ function renderWork(animateList){
   const list = document.getElementById('jobList');
   const timeSig = JOB_DEFS.map(function(j){ return jobTimeStatus(j).state; }).join(',');
   const jKey = [weekend ? 1 : 0, state.day, state.level, ci.tier, ci.salaryStep, state.work ? state.work.id : '', state.workCount, Math.round(state.energy), fat, state.satiety < 20 ? 1 : 0, state.illness ? state.illness.kind : '', badCommute ? commuteTag : '', state.talents.work || 0, itemEff('backpack') ? 1 : 0, state.worn.glasses ? 1 : 0, certLv('office'), eduPayBonus(), carPayBonus(), carLvNow(), state.workStreak || 0, ensureEcon().prod, timeSig, brokenDurKey()].join('|');
-  if (jKey === _jobListKey && list.childElementCount){
+  const gigBox = document.getElementById('weekendGigBox');
+  if (jKey === _jobListKey && (weekend ? (gigBox && gigBox.childElementCount > 0) : list.childElementCount)){
     renderWorkStatus();
     return;
   }
@@ -18590,6 +18702,15 @@ function renderWork(animateList){
   const keepScroll = wCard ? wCard.scrollTop : 0;
   list.innerHTML='';
   list.classList.toggle('weekendHide', weekend);
+  if (weekend){
+    if (gigBox){
+      if (gigBox.style.display !== 'block') gigBox.style.display = 'block';
+      renderWeekendGigCard(gigBox, { badCommute:badCommute, sickNow:sickNow, sickMul:sickMul, sickPct:sickPct, sickFat:sickFat, fat:fat });
+    }
+  } else if (gigBox){
+    if (gigBox.style.display !== 'none') gigBox.style.display = 'none';
+    if (gigBox.childElementCount){ gigBox.innerHTML = ''; delete gigBox.dataset.gigSig; }
+  }
   if (!weekend){
     const addJobRow = function(j){
       const cost = jobEnergyCostNow(j, badCommute);
@@ -18648,7 +18769,7 @@ function renderWork(animateList){
     };
     const byPayAsc = function(a, b){ return (a.fish - b.fish) || (a.minutes - b.minutes); };
     const g1=document.createElement('div'); g1.className='jobGroupTitle'; g1.textContent='🌤 短班 · 工资从低到高'; list.appendChild(g1);
-    JOB_DEFS.filter(function(j){ return j.group !== 'long'; }).sort(byPayAsc).forEach(addJobRow);
+    JOB_DEFS.filter(function(j){ return j.group === 'short'; }).sort(byPayAsc).forEach(addJobRow);
     const g2=document.createElement('div'); g2.className='jobGroupTitle'; g2.textContent='🌙 长班 · 工资从低到高'; list.appendChild(g2);
     JOB_DEFS.filter(function(j){ return j.group === 'long'; }).sort(byPayAsc).forEach(addJobRow);
 
