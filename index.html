@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231k';
+  var BUILD = '20261231m';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2727,7 +2727,7 @@ input, textarea{
         <button id="homeCareBtn" type="button">🛡 保养</button>
       </div>
       <div class="lifeMini" id="lifeMini" role="status" aria-label="疲劳度">
-        <span class="lmLine"><em><span class="lmFatLbl">疲劳 </span><span id="lmFat">100</span><span class="lmFatMax" id="lmFatMax">/110</span></em></span>
+        <span class="lmLine"><em><span class="lmFatLbl">疲劳 </span><span id="lmFat">100</span><span class="lmFatMax" id="lmFatMax">/100</span></em></span>
         <span class="lmBar"><i id="lmBar"></i></span>
       </div>
     </div>
@@ -10388,16 +10388,16 @@ const EDU_STAGES = [
   { key:'master',   name:'在职硕士',   cost:920,  fee:9000,  lessons:28, reqLv:26, payStep:0.06, subStep:35, desc:'毕业后永久：工资再 +6% · 每天补贴再 +35💰' },
   { key:'doctor',   name:'在职博士',   cost:1280, fee:18000, lessons:36, reqLv:36, payStep:0.08, subStep:50, desc:'毕业后永久：工资再 +8% · 每天补贴再 +50💰' }
 ];
-const STAT_BASE_MAX = 110;
+const STAT_BASE_MAX = 100;
 const CAR_STAGES = [
-  { lv:1, icon:'🛵', name:'电动小电驴', cost:12800,  energySave:1, fatSave:0, payBonus:0,    capAdd:10, statCap:120, desc:'上班精力消耗 -1 · 恶劣天气通勤疲劳减免 0 · 工资加成 +0%' },
-  { lv:2, icon:'🚗', name:'家用小轿车', cost:52000,  energySave:3, fatSave:2, payBonus:0,    capAdd:20, statCap:140, desc:'上班精力消耗 -3 · 恶劣天气通勤疲劳减免 2 · 工资加成 +0%' },
-  { lv:3, icon:'🚙', name:'城市SUV',    cost:138000, energySave:5, fatSave:2, payBonus:0.02, capAdd:30, statCap:170, desc:'上班精力消耗 -5 · 恶劣天气通勤疲劳减免 2 · 工资加成 +2%' },
-  { lv:4, icon:'🚌', name:'商务车',     cost:288000, energySave:7, fatSave:2, payBonus:0.05, capAdd:40, statCap:210, desc:'上班精力消耗 -7 · 恶劣天气通勤疲劳减免 2 · 工资加成 +5%' }
+  { lv:1, icon:'🛵', name:'电动小电驴', cost:12800,  energySave:1, fatSave:0, payBonus:0,    capAdd:10, statCap:110, desc:'上班精力消耗 -1 · 恶劣天气通勤疲劳减免 0 · 工资加成 +0%' },
+  { lv:2, icon:'🚗', name:'家用小轿车', cost:52000,  energySave:3, fatSave:2, payBonus:0,    capAdd:20, statCap:130, desc:'上班精力消耗 -3 · 恶劣天气通勤疲劳减免 2 · 工资加成 +0%' },
+  { lv:3, icon:'🚙', name:'城市SUV',    cost:138000, energySave:5, fatSave:2, payBonus:0.02, capAdd:30, statCap:160, desc:'上班精力消耗 -5 · 恶劣天气通勤疲劳减免 2 · 工资加成 +2%' },
+  { lv:4, icon:'🚌', name:'商务车',     cost:288000, energySave:7, fatSave:2, payBonus:0.05, capAdd:40, statCap:200, desc:'上班精力消耗 -7 · 恶劣天气通勤疲劳减免 2 · 工资加成 +5%' }
 ];
 function carLvNow(){ return Math.max(0, Math.min(CAR_STAGES.length, Math.floor(Number(state.carLv) || 0))); }
 function carCurInfo(){ const l = carLvNow(); return l > 0 ? CAR_STAGES[l - 1] : null; }
-// 五项主状态（饱食/心情/清洁/精力/疲劳）上限：基础 110，每换更好的车依次 +10/+20/+30/+40
+// 五项主状态（饱食/心情/清洁/精力/疲劳）上限：未买车 100，每换更好的车依次 +10/+20/+30/+40
 function statMaxFor(lv){ const l = Math.max(0, Math.min(CAR_STAGES.length, Math.floor(Number(lv) || 0))); return l > 0 ? CAR_STAGES[l - 1].statCap : STAT_BASE_MAX; }
 function statMax(){ return statMaxFor(state.carLv); }
 function carEnergySaveNow(){ const c = carCurInfo(); return c ? c.energySave : 0; }
