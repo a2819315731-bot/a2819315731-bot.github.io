@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261230i';
+  var BUILD = '20261230j';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -14869,7 +14869,7 @@ const Music = (function(){
     function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
     function put(tSec, durSec, midi, vol, kind){
       const f = mtof(midi), w = TAU * f / SR, w2 = w * 2, w3 = w * 3;
-      const len = Math.round((durSec + (kind === 'pad' ? 0.62 : kind === 'bass' ? 0.5 : 0.9)) * SR);
+      const len = Math.round((durSec + (kind === 'pad' ? 0.56 : kind === 'bass' ? 0.42 : kind === 'arp' ? 0.4 : 0.7)) * SR);
       const startIdx = Math.round(tSec * SR);
       let ph = 0, ph2 = 0;
       const aS = Math.max(8, Math.round((kind === 'pad' ? 0.55 : kind === 'bass' ? 0.02 : 0.008) * SR));
@@ -14886,6 +14886,8 @@ const Music = (function(){
           tone = s1 * 0.86 + Math.sin(ph2) * 0.14;
         } else if (kind === 'bass'){
           tone = s1 * 0.95 + Math.sin(ph * 2) * 0.05;
+        } else if (kind === 'arp'){
+          tone = s1;
         } else {
           // 温暖电钢琴：基音 + 指数快衰的轻泛音，无持续高频嘶声
           tone = s1 + 0.08 * Math.exp(-t * 6) * Math.sin(ph * 2);
