@@ -6,7 +6,9 @@
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="角落小屋">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
@@ -2417,6 +2419,12 @@ input, textarea{
 .saveCodeBox textarea{width:100%; box-sizing:border-box; resize:none; border-radius:12px; padding:8px 10px; font-size:16px; line-height:1.4; color:#f6ead8; background:rgba(38,28,26,.86); border:1px solid rgba(255,212,166,.28); outline:none; font-family:inherit; touch-action:pan-x pan-y}
 .saveCodeBox textarea:focus{border-color:rgba(255,214,150,.55)}
 .saveTipLine{width:100%; text-align:center; font-size:11px; line-height:1.4; color:#ffcf9a}
+
+/* 主屏幕全屏模式：视口高度精确铺满，底部不留空带 */
+@media (display-mode: standalone) and (max-width: 1024px) {
+  html, body { height: 100% !important; }
+  #app { height: 100% !important; min-height: 100% !important; }
+}
 </style>
 </head>
 <body>
