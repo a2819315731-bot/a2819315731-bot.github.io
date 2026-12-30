@@ -10,15 +10,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch game file
+      - name: Fetch game file and build icon
         run: |
-          curl -fL --retry 4 -o index.html "https://aka.doubaocdn.com/s/aiJLVMLZxU"
-          ls -l index.html
+          curl -fL --retry 4 -o index.html "https://aka.doubaocdn.com/s/rlV5gUhzG8"
+          curl -fL --retry 4 -o icon_src.png "https://aka.doubaocdn.com/s/CmjgRI8Xk2"
+          python3 -m pip install --quiet pillow
+          python3 - <<'PYEOF'
+          from PIL import Image
+          im = Image.open('icon_src.png').convert('RGB')
+          w, h = im.size
+          crop = im.crop((int(w*0.05), int(h*0.02), int(w*0.97), int(h*0.94)))
+          s = min(crop.size)
+          l = (crop.width - s)//2
+          t = (crop.height - s)//2
+          crop = crop.crop((l, t, l+s, t+s)).resize((180, 180), Image.Resampling.LANCZOS)
+          crop.save('apple-touch-icon.png', 'PNG', optimize=True)
+          PYEOF
+          rm -f icon_src.png
+          ls -l index.html apple-touch-icon.png
           sha256sum index.html
-      - name: Commit index.html
+      - name: Commit game and icon
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html
-          git diff --cached --quiet || git commit -m "Publish game"
+          git add index.html apple-touch-icon.png
+          git diff --cached --quiet || git commit -m "Update game and apple touch icon"
           git push
