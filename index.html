@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231f';
+  var BUILD = '20261231g';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -1449,7 +1449,9 @@
   .floatDelta{color:#b6e6b4 !important; text-shadow:0 1px 3px rgba(0,0,0,.64) !important}
   .floatDelta.down{color:#ffa2b0 !important}
   #houseDurPop, #houseDurPop.show{grid-template-columns:minmax(0,1fr)}
-  #houseDurPop.show{max-height:390px}
+  #houseDurPop.show{max-height:390px; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; scrollbar-width:thin; scrollbar-color:rgba(220,175,110,.4) transparent}
+  #houseDurPop.show::-webkit-scrollbar{width:4px}
+  #houseDurPop.show::-webkit-scrollbar-thumb{background:rgba(220,175,110,.4); border-radius:4px}
   #houseDurPop #homeFixCard{padding:1px 0 0; border:0; background:transparent; box-shadow:none; max-height:none; overflow:visible}
   #houseDurPop #homeFixCard.damaged{background:transparent; border-color:transparent}
   #houseDurPop .homeFixList{display:flex; flex-direction:column; gap:5px; margin-top:5px}
@@ -2392,7 +2394,10 @@ input, textarea{
 #houseDurPop .ifSecHead{display:flex; align-items:baseline; justify-content:space-between; gap:6px; margin:0 1px 4px}
 #houseDurPop .ifSecHead b{font-size:10.8px; font-weight:700; color:#f0d2a8}
 #houseDurPop .ifSecHead span{font-size:9.2px; color:#cdb397; white-space:nowrap}
-#houseDurPop .itemFixList{display:flex; flex-direction:column; gap:3px}
+#houseDurPop .itemFixList{display:flex; flex-direction:column; gap:3px; max-height:184px; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y; scrollbar-width:thin; scrollbar-color:rgba(220,175,110,.48) transparent}
+#houseDurPop .itemFixList::-webkit-scrollbar{width:4px}
+#houseDurPop .itemFixList::-webkit-scrollbar-track{background:transparent}
+#houseDurPop .itemFixList::-webkit-scrollbar-thumb{background:rgba(220,175,110,.48); border-radius:4px}
 #houseDurPop .ifRow{display:flex; align-items:center; gap:7px; padding:5px 6px; border-radius:10px; background:rgba(255,214,160,.05); border:1px solid rgba(255,202,150,.12)}
 #houseDurPop .ifIco{flex:0 0 24px; width:24px; text-align:center; font-size:18px; line-height:1}
 #houseDurPop .ifTxt{flex:1 1 auto; min-width:0; text-align:left}
@@ -2744,7 +2749,7 @@ input, textarea{
           <div class="homeFixList" id="homeFixList"></div>
         </div>
         <div class="itemFixSec" id="itemFixSec" style="display:none">
-          <div class="ifSecHead"><b id="ifSecTitle">🔧 物品维修</b><span>修回八成 · 满5次换新</span></div>
+          <div class="ifSecHead"><b id="ifSecTitle">🔧 物品维修</b><span id="ifSecHint">修回八成 · 满5次换新</span></div>
           <div class="itemFixList" id="itemFixList"></div>
         </div>
       </div>
@@ -16429,9 +16434,15 @@ const ITEM_WEAR_ANCHORS = {
   deskChair:[4.35,1.42,1.10], diffuser:[4.20,0.85,1.08], diningTable:[5.42,7.80,0.78], electricBlanket:[1.30,0.75,0.56],
   floorWasher:[3.90,8.52,1.22], foldBike:[3.62,1.88,0.74], massageGun:[4.92,7.71,0.88], nightLight:[1.88,0.10,0.90],
   nightstand:[2.99,0.35,0.56], projector:[2.80,3.00,0.86], radio:[3.77,0.28,1.10], smartCam:[5.00,0.22,2.26],
-  sofa:[1.86,3.68,0.80], softBed:[0.85,0.62,0.52], studyLamp:[5.28,0.51,1.40], wardrobe:[0.48,4.42,1.94]
+  sofa:[1.86,3.68,0.80], softBed:[0.85,0.62,0.52], studyLamp:[5.28,0.51,1.40], wardrobe:[0.48,4.42,1.94],
+  toolbox:[2.97,1.25,0.42], firstAid:[6.37,6.76,2.02], frame:[0.95,0.05,1.75], rainAwning:[3.50,0.20,2.84],
+  moneyTree:[8.35,5.28,1.05], shoeRack:[4.25,4.42,0.62], fullMirror:[2.98,0.06,1.72], wallClock:[5.62,0.06,2.74],
+  wallShelf:[1.70,0.12,2.36], memoBoard:[1.70,0.05,1.64], spiceRack:[6.78,6.43,1.98], coatRack:[0.46,5.42,1.70],
+  safeBox:[1.60,2.72,0.48], surgeGuard:[2.95,0.17,1.88], telescope:[8.62,4.60,1.56], teaSetGuest:[7.72,3.99,0.95],
+  rainGear:[0.06,5.42,2.18], commuteMug:[5.22,0.74,1.12], vitaminC:[3.11,0.29,0.68], multimeter:[3.34,1.27,0.16],
+  maintOil:[3.51,1.28,0.30], doorAlarm:[3.10,0.05,2.22], fireBlanket:[6.92,6.53,1.42], bookStand:[4.18,0.68,1.18]
 }
-const ITEM_WEAR_FURN_NO_SMOKE = { massageChair:0, bedding:0, brushHolder:0, catTree:0, curtain:0, deskChair:0, diningTable:0, foldBike:0, nightstand:0, softBed:0, sofa:0, wardrobe:0 }; // 0 表示非电器家具类不冒电火花也不冒烟
+const ITEM_WEAR_FURN_NO_SMOKE = { massageChair:0, bedding:0, brushHolder:0, catTree:0, curtain:0, deskChair:0, diningTable:0, foldBike:0, nightstand:0, softBed:0, sofa:0, wardrobe:0, toolbox:0, firstAid:0, frame:0, rainAwning:0, moneyTree:0, shoeRack:0, fullMirror:0, wallClock:0, wallShelf:0, memoBoard:0, spiceRack:0, coatRack:0, safeBox:0, telescope:0, teaSetGuest:0, rainGear:0, commuteMug:0, vitaminC:0, multimeter:0, maintOil:0, fireBlanket:0, bookStand:0 }; // 0 表示非电器家具类不冒电火花也不冒烟
 function drawTinyWrenchMark(qx, qy, bad, t, seed){
   const r = bad ? 7.2 : 6.4;
   const pulse = bad ? (0.94 + 0.06 * Math.sin(t * 4.2 + seed)) : 1;
@@ -18918,12 +18929,16 @@ const ITEM_WEAR = {
   fan:2, airPurifier:3, massageGun:2, projector:2, electricBlanket:2, brushHolder:3,
   robotVacuum:3, footSpa:3, dryer:3, smartLock:1, acUnit:3, waterHeater:4, dishwasher:4,
   studyLamp:2, floorWasher:4,
-  // 厨卫电器（天天开火做饭，磨损较明显；收纳架、茶具等静态件不磨损）
+  // 厨卫电器与厨具（天天开火做饭、烧水、收纳，使用磨损较明显）
   waterFountain:2, coffeeMaker:3, feeder:4, airFryer:3, kettle:4, microwave:3, soyMilk:3,
   toaster:3, lunchBox:3, hotPot:3, pressurePot:3, waterPurifier:3, steamOven:3,
-  // 家具（软体床品、座椅磨损较快，实木柜架较慢；摆件、镜子、书架等不磨损）
+  // 家具与日常家居用品（全部家居耐用品均有耐久，损坏后暂停对应加成，可在房屋耐久面板维修/换新）
   catTree:1, softBed:2, wardrobe:1, nightstand:1, deskChair:2, bedding:3, curtain:1,
-  diningTable:1, sofa:2, foldBike:2, massageChair:2
+  diningTable:1, sofa:2, foldBike:2, massageChair:2,
+  toolbox:1, firstAid:2, frame:1, rainAwning:2, moneyTree:3, shoeRack:1, fullMirror:1,
+  wallClock:1, wallShelf:1, memoBoard:1, spiceRack:1, coatRack:1, safeBox:1, surgeGuard:2,
+  telescope:2, teaSetGuest:1, rainGear:2, commuteMug:2, vitaminC:3, multimeter:2, maintOil:3,
+  doorAlarm:2, fireBlanket:1, bookStand:1
 };
 let _maintainTapAt = {};
 
@@ -18994,7 +19009,7 @@ function applyDailyItemWear(){
     if (!state.owned[id]) return;
     const before = itemDurOf(id);
     if (before <= 0) return;
-    const wearDrop = (ITEM_WEAR[id] > 1 && itemEff('maintOil')) ? (ITEM_WEAR[id] - 1) : ITEM_WEAR[id];
+    const wearDrop = (id !== 'maintOil' && ITEM_WEAR[id] > 1 && itemEff('maintOil')) ? (ITEM_WEAR[id] - 1) : ITEM_WEAR[id];
     const after = Math.max(0, before - wearDrop);
     d[id] = after;
     if (after <= 0){
@@ -19024,6 +19039,9 @@ function renderItemFixSec(){
   const title = document.getElementById('ifSecTitle');
   const tTxt = '🔧 物品维修（' + need.length + '）';
   if (title && title.textContent !== tTxt) title.textContent = tTxt;
+  const hintEl = document.getElementById('ifSecHint');
+  const hTxt = need.length >= 5 ? ('上下滑动 · 共' + need.length + '件') : '修回八成 · 满5次换新';
+  if (hintEl && hintEl.textContent !== hTxt) hintEl.textContent = hTxt;
   const sig = need.map(function(it){ return it.id; }).join(',');
   if (list.dataset.sig !== sig){
     list.dataset.sig = sig;
