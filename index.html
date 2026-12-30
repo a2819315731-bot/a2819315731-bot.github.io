@@ -11738,7 +11738,7 @@ function load(rawArg){
     };
     s.day = num(s.day, 1, 999999, 1);
     s.ap = num(s.ap, 0, 5, 0);
-    s.fish = num(s.fish, 0, 99999999, 0);
+    s.fish = num(s.fish, 0, 1e13, 0);
     ['satiety','mood','clean','energy'].forEach(function(k){
       const v = (typeof s[k] === 'number' && isFinite(s[k])) ? s[k] : 70;
       s[k] = Math.max(0, Math.min(100, v));
@@ -11795,7 +11795,7 @@ function load(rawArg){
           }
           s.work = {
             id: job.id, start: wStart, end: wEnd,
-            fish: num(d.work.fish, 0, 10000000, 0),
+            fish: num(d.work.fish, 0, 1e13, 0),
             xp: num(d.work.xp, 0, 100000, 0),
             careerXp: num(d.work.careerXp, 0, 1000000, 0),
             excellent: !!d.work.excellent,
@@ -11843,12 +11843,12 @@ function load(rawArg){
       s.cat.x = s.cat.tx = Math.max(0.35, Math.min(11.65, d.catx));
       s.cat.y = s.cat.ty = Math.max(0.35, Math.min(9.65, d.caty));
     }
-    s.careerXp = num(d.careerXp, 0, 99999999, 0);
+    s.careerXp = num(d.careerXp, 0, 1e12, 0);
     s.certs = { office:num(d.certs && d.certs.office, 0, 5, 0), cook:num(d.certs && d.certs.cook, 0, 5, 0), drive:num(d.certs && d.certs.drive, 0, 5, 0) };
-    const bkDec = function(v, def){ return (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(99999999, Math.round(v * 10000) / 10000)) : def; };
+    const bkDec = function(v, def){ return (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(1e13, Math.round(v * 10000) / 10000)) : def; };
     s.bankSave = bkDec(d.bankSave, 0);
     s.bankInterest = bkDec(d.bankInterest, 0);
-    s.bankFixed = num(d.bankFixed, 0, 99999999, 0);
+    s.bankFixed = num(d.bankFixed, 0, 1e13, 0);
     s.bankFixedStart = num(d.bankFixedStart, 0, 99999999, 0);
     s.bankFixedTerm = (d.bankFixedTerm === 30 || d.bankFixedTerm === 90) ? d.bankFixedTerm : 0;
     const bfr = (typeof d.bankFixedRate === 'number' && isFinite(d.bankFixedRate)) ? d.bankFixedRate : 0;
@@ -11889,7 +11889,7 @@ function load(rawArg){
     }
     s.homeCareDay = num(d.homeCareDay, 0, 99999999, 0);
     if (s.homeCareDay !== s.day) s.homeCareDay = 0;
-    s.houseWear = Math.max(0, Math.min(40, num(d.houseWear, 0, 40, 0)));
+    s.houseWear = (typeof d.houseWear === 'number' && isFinite(d.houseWear)) ? Math.max(0, Math.min(40, Math.round(d.houseWear * 100) / 100)) : 0;
     s.fatigue = d.fatV2 === 1 ? num(d.fatigue, 0, 100, 100) : (100 - num(d.fatigue, 0, 100, 0));
     s.workStreak = num(d.workStreak, 0, 999, 0);
     s.restDays = num(d.restDays, 0, 99999999, 0);
@@ -11934,8 +11934,8 @@ function load(rawArg){
       s.econ.cost = Math.max(0.85, Math.min(1.35, (typeof ed.cost === 'number' && isFinite(ed.cost)) ? ed.cost : 1));
       if (ed.day === s.day){
         s.econ.day = s.day;
-        s.econ.income = num(ed.income, 0, 99999999, 0);
-        s.econ.spend = num(ed.spend, 0, 99999999, 0);
+        s.econ.income = num(ed.income, 0, 1e13, 0);
+        s.econ.spend = num(ed.spend, 0, 1e13, 0);
       }
     }
     runSeq++;
@@ -14263,25 +14263,54 @@ const Music = (function(){
     trackSeconds = secs;
     return { bytes: bytes, rms: Math.sqrt(sum / N) };
   }
+  let preparing = false, syncDone = false;
+  function bindTrack(wavBytes){
+    if (audioEl) return;
+    const blob = new Blob([wavBytes], { type:'audio/wav' });
+    const url = URL.createObjectURL(blob);
+    audioEl = new Audio(url);
+    audioEl.loop = true; audioEl.preload = 'auto'; audioEl.volume = MUSIC_VOL;
+    audioEl.setAttribute('playsinline', '');
+    audioEl.style.display = 'none';
+    try{ document.body.appendChild(audioEl); }catch(e){}
+    let retried = false;
+    audioEl.addEventListener('error', function(){
+      if (retried) return;
+      retried = true;
+      try{ audioEl.src = url; audioEl.load(); }catch(e){}
+    });
+  }
+  function prepareSync(){
+    if (audioEl || syncDone) return !!audioEl;
+    syncDone = true; preparing = false;
+    try{ bindTrack(buildWav().bytes); return true; }catch(e){ audioEl = null; return false; }
+  }
   function prepare(){
     if (audioEl) return true;
+    if (preparing) return true;
+    preparing = true;
     try{
-      const wav = buildWav();
-      const blob = new Blob([wav.bytes], { type:'audio/wav' });
-      const url = URL.createObjectURL(blob);
-      audioEl = new Audio(url);
-      audioEl.loop = true; audioEl.preload = 'auto'; audioEl.volume = MUSIC_VOL;
-      audioEl.setAttribute('playsinline', '');
-      audioEl.style.display = 'none';
-      try{ document.body.appendChild(audioEl); }catch(e){}
-      let retried = false;
-      audioEl.addEventListener('error', function(){
-        if (retried) return;
-        retried = true;
-        try{ audioEl.src = url; audioEl.load(); }catch(e){}
-      });
+      const code = 'const SR=' + SR + ',BPM=' + BPM + ',BEAT=' + BEAT + ',BARS=' + BARS + ',PEAK=' + PEAK + ';const mtof=' + mtof.toString() + ';const buildWav=' + buildWav.toString() + ';self.onmessage=function(){const r=buildWav();self.postMessage(r.bytes.buffer,[r.bytes.buffer]);};';
+      const blobUrl = URL.createObjectURL(new Blob([code], { type:'application/javascript' }));
+      const w = new Worker(blobUrl);
+      let settled = false;
+      const cleanup = function(){ try{ w.terminate(); }catch(e){} try{ URL.revokeObjectURL(blobUrl); }catch(e){} };
+      const timer = setTimeout(function(){ if (settled) return; settled = true; cleanup(); prepareSync(); }, 4000);
+      w.onmessage = function(ev){
+        if (settled) return; settled = true; clearTimeout(timer); cleanup();
+        preparing = false;
+        if (ev.data && ev.data.byteLength > 44){
+          try{ bindTrack(new Uint8Array(ev.data)); if (!suspended && started) start(); }catch(e){ prepareSync(); }
+        } else prepareSync();
+      };
+      w.onerror = function(){
+        if (settled) return; settled = true; clearTimeout(timer); cleanup(); prepareSync();
+      };
+      w.postMessage('go');
       return true;
-    }catch(e){ audioEl = null; return false; }
+    }catch(e){
+      return prepareSync();
+    }
   }
   function start(){
     if (suspended) return;
@@ -15774,7 +15803,7 @@ let suddenTimer = 0;
 let rewardTimer = 0;
 let disasterTimer = 0;
 function maybeDisasterEvent(){
-  if (state.phase !== 'play' || state.asleep || state.busy || state.work) return false;
+  if (state.phase !== 'play' || document.hidden || state.asleep || state.busy || state.work) return false;
   if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
   let p = 0.52;
   const wNow = currentWeather();
@@ -15787,7 +15816,7 @@ function maybeDisasterEvent(){
   let tries = 0;
   const attempt = function(){
     disasterTimer = 0;
-    if (seq !== runSeq) return;
+    if (seq !== runSeq || document.hidden) return;
     if (state.phase !== 'play' || state.work) return;
     const occupied = state.asleep || state.busy || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked() || !!document.querySelector('.mask.show');
     if (occupied || !triggerDisasterEvent()){
@@ -15798,7 +15827,7 @@ function maybeDisasterEvent(){
   return true;
 }
 function maybeSuddenEvent(boostMinP){
-  if (state.phase !== 'play' || state.asleep || state.busy) return false;
+  if (state.phase !== 'play' || document.hidden || state.asleep || state.busy) return false;
   if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
   let p = 0.72;
   const w = currentWeather();
@@ -15814,7 +15843,7 @@ function maybeSuddenEvent(boostMinP){
   let tries = 0;
   const attempt = function(){
     suddenTimer = 0;
-    if (seq !== runSeq) return;
+    if (seq !== runSeq || document.hidden) return;
     if (state.phase !== 'play') return;
     const occupied = state.asleep || state.busy || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked() || !!document.querySelector('.mask.show');
     if (occupied || !triggerEvent(true)){
@@ -15825,7 +15854,7 @@ function maybeSuddenEvent(boostMinP){
   return true;
 }
 function maybeRewardEvent(){
-  if (state.phase !== 'play' || state.asleep || state.busy || state.work) return false;
+  if (state.phase !== 'play' || document.hidden || state.asleep || state.busy || state.work) return false;
   if (state.lastRewardDay === state.day) return false;
   if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
   const gap = state.lastRewardDay > 0 ? state.day - state.lastRewardDay : state.day;
@@ -15835,7 +15864,7 @@ function maybeRewardEvent(){
   let tries = 0;
   const attempt = function(){
     rewardTimer = 0;
-    if (seq !== runSeq || state.day !== day0) return;
+    if (seq !== runSeq || document.hidden || state.day !== day0) return;
     if (state.phase !== 'play' || state.work || state.lastRewardDay === state.day) return;
     const occupied = state.asleep || state.busy || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked() || !!document.querySelector('.mask.show');
     if (occupied || !triggerRewardEvent()){
@@ -15861,6 +15890,7 @@ function rollAmbientEvents(){
   maybeRewardEvent();
 }
 function maybeRandomEvents(){
+  if (document.hidden) return;
   if (maybeDisasterEvent()) return;
   if (maybeSuddenEvent()) return;
   maybeRewardEvent();
