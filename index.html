@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261230g';
+  var BUILD = '20261230h';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -14845,70 +14845,50 @@ function drawSceneSnapshotFade(now){
 //  Web Audio + audioSession.type='ambient' 只播放声音，不进入媒体播放状态，灵动岛不挂音频条。
 // =====================================================================
 const Music = (function(){
-  // 纯 Web Audio + ambient 会话播放，不使用 <audio> 标签，不占灵动岛媒体音频状态。
-  let started = false, suspended = false;
+  // 纯 Web Audio 原生节点实时排程 + ambient 会话，不使用 <audio> 标签，不占灵动岛媒体音频状态。
+  let started = false, suspended = false, bgmOn = false;
   let actx = null, sfxBus = null, musicBus = null, musicFilter = null;
-  let bgmBuf = null, bgmSrc = null, bgmStartAt = 0, pcmData = null, pcmSr = 0;
-  const SR = 44100, sfxCache = {};
-  const MUSIC_VOL = .66;
+  let epWave = null, padWave = null;
+  const envCache = {};
+  const activeVoices = [];
+  const sfxCache = {};
+  const SR = 44100;
+  const MUSIC_VOL = .66, BPM = 74, BEAT = 60 / BPM, BARS = 16, CYCLE_BEATS = BARS * 4;
+  const musicStateDur = +(CYCLE_BEATS * BEAT).toFixed(2);
 
   function setAmbientSession(){
     try{ if (navigator.audioSession) navigator.audioSession.type = 'ambient'; }catch(e){}
     try{ if (navigator.mediaSession) navigator.mediaSession.metadata = null; }catch(e){}
   }
-
-  // 新曲《午后暖阳》：G 大调 16 小节，BPM 74。全余弦平滑起音/释音（终点斜率为 0，无咔哒爆音），
-  // 尾音 wrap-around 跨循环累加（严格周期信号，循环无接缝、无停顿断层），和声避开小二度拍频。
-  function buildTrack(sr){
-    const SR = sr || 48000, BPM = 74, BEAT = 60 / BPM, BARS = 16;
-    const N = Math.round(SR * BEAT * 4 * BARS);
-    const data = new Float32Array(N);
-    const TAU = Math.PI * 2;
-    function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
-    function put(tSec, durSec, midi, vol, kind){
-      const f = mtof(midi), w = TAU * f / SR;
-      const total = Math.round(durSec * SR), len = Math.round((durSec + (kind === 'pad' ? 0.62 : kind === 'bass' ? 0.5 : 0.95)) * SR);
-      const startIdx = Math.round(tSec * SR);
-      let ph = 0, ph2 = 0;
-      const w2 = w * 1.0016;
-      const aS = Math.max(8, Math.round((kind === 'pad' ? 0.55 : kind === 'bass' ? 0.02 : 0.007) * SR));
-      const rS = Math.max(16, Math.round((kind === 'pad' ? 0.56 : kind === 'bass' ? 0.14 : 0.13) * SR));
-      for (let i = 0; i < len; i++){
-        const t = i / SR, leftS = len - i;
-        // 未开始段（余音 wrap 前先跳过）：wrap 从完整周期位置起算
-        let env = 1;
-        if (i < aS){ const u = i / aS; env *= 0.5 - 0.5 * Math.cos(Math.PI * u); }
-        if (leftS < rS){ const u = leftS / rS; env *= 0.5 - 0.5 * Math.cos(Math.PI * u); }
-        const s1 = Math.sin(ph); ph += w; if (ph > TAU) ph -= TAU;
-        let tone = s1;
-        if (kind === 'pad'){
-          ph2 += w2; if (ph2 > TAU) ph2 -= TAU;
-          const s2 = Math.sin(ph2);
-          tone = (s1 * 0.82 + s2 * 0.18) * 0.92;
-        } else if (kind === 'bass'){
-          tone = s1 * 0.94 + Math.sin(2 * ph) * 0.06;
-        } else {
-          // 柔和电钢琴：基音 + 快速衰减的轻柔二次泛音，无刺耳高频
-          tone = s1 * (0.9 + 0.1 * Math.exp(-t * 2.4)) + 0.09 * Math.exp(-t * 5.5) * Math.sin(2 * ph);
-        }
-        const dec = kind === 'pad' ? 1 : kind === 'bass' ? Math.exp(-t * 0.7) : Math.exp(-t * (kind === 'arp' ? 2.9 : 1.35));
-        const sample = tone * env * dec * vol;
-        let idx = (startIdx + i) % N;
-        data[idx] += sample;
-      }
+  // 包络曲线（首尾精确为 0，余弦起音+指数自然延音+余弦收束）：全局只算一次缓存复用，零爆音咔哒
+  function envCurve(kind){
+    if (envCache[kind]) return envCache[kind];
+    const N = 128, c = new Float32Array(N);
+    const att = kind === 'pad' ? 0.22 : kind === 'bass' ? 0.08 : 0.045;
+    const rel = kind === 'pad' ? 0.24 : kind === 'bass' ? 0.26 : 0.24;
+    const dec = kind === 'pad' ? 0.35 : kind === 'bass' ? 0.9 : kind === 'arp' ? 2.4 : 1.5;
+    for (let i = 0; i < N; i++){
+      const u = i / (N - 1);
+      let a = 1;
+      if (u < att) a = 0.5 - 0.5 * Math.cos(Math.PI * u / att);
+      const rPos = u - (1 - rel);
+      let r = 1;
+      if (rPos > 0){ const v = Math.min(1, rPos / rel); r = 0.5 + 0.5 * Math.cos(Math.PI * v); }
+      c[i] = a * Math.exp(-dec * u * 0.8) * r;
     }
-    // bass 与三音 pad 配置（G3/E3/A3/D3 低音区，手机外放清晰温润）
+    c[0] = 0; c[N - 1] = 0;
+    envCache[kind] = c;
+    return c;
+  }
+  function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
+
+  // 构建新曲《午后暖阳》事件表（G 大调 16 小节，避开小二度拍频，尾音跨小节自然衔接）
+  const events = (function(){
+    const ev = [];
     const prog = [
-      { b:55, pad:[59,62,66] }, // Gmaj7
-      { b:52, pad:[59,62,67] }, // Em7
-      { b:57, pad:[60,64,67] }, // Am7
-      { b:50, pad:[57,60,66] }, // D7
-      { b:55, pad:[59,62,66] }, // Gmaj7
-      { b:48, pad:[55,59,64] }, // Cmaj7
-      { b:57, pad:[60,64,67] }, // Am7
-      { b:50, pad:[57,60,66] }  // D7
+      { b:55, pad:[59,62,66] }, { b:52, pad:[59,62,67] }, { b:57, pad:[60,64,67] }, { b:50, pad:[57,60,66] },
+      { b:55, pad:[59,62,66] }, { b:48, pad:[55,59,64] }, { b:57, pad:[60,64,67] }, { b:50, pad:[57,60,66] }
     ];
-    // 新旋律（音符稀疏、留白多，最高 G5，温和不尖）
     const mel = [
       [0,0,71,1.5],[0,1.5,74,1],[0,3,78,1.5],
       [1,0,76,1.8],[1,2,74,1],[1,3,71,1.7],
@@ -14928,105 +14908,98 @@ const Music = (function(){
       [15,0,74,3.2]
     ];
     for (let rep = 0; rep < 2; rep++){
-      const baseBar = rep * 8;
       for (let p = 0; p < 8; p++){
-        const ch = prog[p], bar = baseBar + p, t0 = bar * 4 * BEAT;
-        // 低音贝斯：每小节 1、3 拍各一个柔和根音（第3拍五度或根音变化）
-        put(t0, 1.6 * BEAT, ch.b, 0.026, 'bass');
-        put(t0 + 2 * BEAT, 1.5 * BEAT, p === 1 || p === 5 ? ch.b + 7 : ch.b, 0.022, 'bass');
-        // 柔和长铺底 pad（音量很轻）
-        for (let k = 0; k < ch.pad.length; k++) put(t0, 3.85 * BEAT, ch.pad[k], 0.0115, 'pad');
-        // 分解和弦琶音伴奏（极轻点缀）
+        const ch = prog[p], bar = rep * 8 + p, base = bar * 4;
+        ev.push({ beat:base, midi:ch.b, dur:1.7, vol:0.085, kind:'bass' });
+        ev.push({ beat:base + 2, midi:ch.b + (p === 1 || p === 5 ? 7 : 0), dur:1.6, vol:0.072, kind:'bass' });
+        for (let k = 0; k < ch.pad.length; k++) ev.push({ beat:base, midi:ch.pad[k], dur:3.95, vol:0.034, kind:'pad' });
         const arpIdx = [0,1,2,1,0,1,2,1];
         for (let a = 0; a < 8; a++){
           const nt = ch.pad[arpIdx[a]] + (a >= 4 && ch.pad[arpIdx[a]] < 62 ? 12 : 0);
-          put(t0 + a * 0.5 * BEAT, 0.46 * BEAT, nt, a % 2 === 0 ? 0.010 : 0.0075, 'arp');
+          ev.push({ beat:base + a * 0.5, midi:nt, dur:0.62, vol:a % 2 === 0 ? 0.034 : 0.024, kind:'arp' });
         }
       }
     }
     for (let i = 0; i < mel.length; i++){
-      const m = mel[i], t0 = (m[0] * 4 + m[1]) * BEAT;
-      put(t0, m[3] * BEAT, m[2], 0.046, 'ep');
+      const m = mel[i];
+      ev.push({ beat:(m[0] * 4 + m[1]), midi:m[2], dur:m[3] * 1.35, vol:0.15, kind:'ep' });
     }
-    // 归一化峰值到 0.15，留足动态余量不削波；首尾各 10ms 余弦交叉淡化双保险
-    let peak = 0;
-    for (let i = 0; i < N; i++){ const a = data[i] < 0 ? -data[i] : data[i]; if (a > peak) peak = a; }
-    const g = peak > 0 ? 0.15 / peak : 1;
-    for (let i = 0; i < N; i++) data[i] *= g;
-    return data;
-  }
+    ev.sort(function(a, b){ return a.beat - b.beat; });
+    return ev;
+  })();
 
-  function ensureBgmBuffer(){
-    if (bgmBuf || !pcmData || !actx) return !!bgmBuf;
+  let schedTimer = 0, nextIdx = 0, cycleStart = 0;
+  function playNote(ev, when){
+    if (!actx || !musicFilter) return;
     try{
-      // 若合成采样率与当前 AudioContext 不一致（极少见），用原生采样率 buffer 并线性插值重采样
-      if (pcmSr && Math.abs(pcmSr - actx.sampleRate) < 1){
-        const buf = actx.createBuffer(1, pcmData.length, pcmSr);
-        buf.getChannelData(0).set(pcmData);
-        bgmBuf = buf;
-      } else {
-        const ratio = pcmSr / actx.sampleRate;
-        const outLen = Math.floor(pcmData.length / ratio);
-        const buf = actx.createBuffer(1, outLen, actx.sampleRate);
-        const dst = buf.getChannelData(0);
-        for (let i = 0; i < outLen; i++){
-          const pos = i * ratio, i0 = pos | 0, f = pos - i0;
-          dst[i] = pcmData[i0] * (1 - f) + (i0 + 1 < pcmData.length ? pcmData[i0 + 1] : pcmData[i0]) * f;
-        }
-        bgmBuf = buf;
+      const durSec = Math.max(0.08, ev.dur * BEAT);
+      const osc = actx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(mtof(ev.midi), when);
+      if (ev.kind === 'ep' && epWave) osc.setPeriodicWave(epWave);
+      else if (ev.kind === 'pad' && padWave) osc.setPeriodicWave(padWave);
+      const g = actx.createGain();
+      const peak = ev.vol;
+      g.gain.setValueAtTime(0, when);
+      g.gain.setValueCurveAtTime(envCurve(ev.kind), when, durSec);
+      g.gain.setValueAtTime(0, when + durSec + 0.01);
+      osc.connect(g); g.connect(musicBus);
+      const stopAt = when + durSec + 0.04;
+      osc.onended = function(){
+        const ix = activeVoices.indexOf(rec);
+        if (ix >= 0) activeVoices.splice(ix, 1);
+        try{ osc.disconnect(); g.disconnect(); }catch(e){}
+      };
+      const rec = { osc:osc, g:g, stopAt:stopAt, peak:peak };
+      activeVoices.push(rec);
+      osc.start(when);
+      osc.stop(stopAt);
+    }catch(e){}
+  }
+  function scheduleTick(){
+    if (!bgmOn || !actx || suspended || !started) return;
+    const now = actx.currentTime, horizon = now + 1.3;
+    let guard = 0;
+    while (guard++ < 200){
+      if (nextIdx >= events.length){ nextIdx = 0; cycleStart += CYCLE_BEATS * BEAT; }
+      const ev = events[nextIdx], t = cycleStart + ev.beat * BEAT;
+      if (t > horizon) break;
+      if (t < now - 0.06){
+        // 过期未排的音符直接跳过，绝不补排（防止切后台恢复时一堆音叠一起爆音）
+        nextIdx++; continue;
       }
-      pcmData = null;
-    }catch(e){}
-    return !!bgmBuf;
-  }
-  function bindPcm(arrBuf, sr){
-    if (bgmBuf || !arrBuf) return;
-    try{
-      pcmData = new Float32Array(arrBuf); pcmSr = sr || SR_FALLBACK();
-      ensureBgmBuffer();
-      if (!suspended && started) start();
-    }catch(e){}
-  }
-  function SR_FALLBACK(){ return (actx && actx.sampleRate) ? actx.sampleRate : 48000; }
-
-  let preparing = false, prepared = false, pendingAfterCtx = false;
-  function prepareSync(){
-    if (bgmBuf || pcmData || prepared) return;
-    prepared = true; preparing = false;
-    try{ bindPcm(buildTrack(SR_FALLBACK()).buffer, SR_FALLBACK()); }catch(e){}
-  }
-  function launchWorker(sr){
-    preparing = true;
-    try{
-      const code = 'const buildTrack=' + buildTrack.toString() + ';self.onmessage=function(e){const sr=(e.data&&e.data.sr)||48000;const d=buildTrack(sr);self.postMessage({d:d.buffer,sr:sr},[d.buffer]);};';
-      const blobUrl = URL.createObjectURL(new Blob([code], { type:'application/javascript' }));
-      const w = new Worker(blobUrl);
-      let settled = false;
-      const cleanup = function(){ try{ w.terminate(); }catch(e){} try{ URL.revokeObjectURL(blobUrl); }catch(e){} };
-      const timer = setTimeout(function(){ if (settled) return; settled = true; cleanup(); prepareSync(); }, 5000);
-      w.onmessage = function(ev){
-        if (settled) return; settled = true; clearTimeout(timer); cleanup();
-        preparing = false;
-        if (ev.data && ev.data.d && ev.data.d.byteLength > 1024){
-          prepared = true;
-          bindPcm(ev.data.d, ev.data.sr);
-        } else prepareSync();
-      };
-      w.onerror = function(){
-        if (settled) return; settled = true; clearTimeout(timer); cleanup(); prepareSync();
-      };
-      w.postMessage({ sr:sr });
-      return true;
-    }catch(e){
-      return prepareSync();
+      playNote(ev, Math.max(t, now + 0.005));
+      nextIdx++;
     }
   }
-  function prepare(){
-    if (bgmBuf || pcmData || prepared || preparing) return true;
-    // 等 AudioContext 建好拿到原生采样率后再合成，避免重采样杂讯；若尚未建则延后到 start()
-    if (!actx){ pendingAfterCtx = true; return true; }
-    return launchWorker(actx.sampleRate);
+  function startBgm(){
+    if (!actx || bgmOn) return;
+    bgmOn = true;
+    nextIdx = 0;
+    cycleStart = actx.currentTime + 0.06;
+    scheduleTick();
+    schedTimer = setInterval(scheduleTick, 350);
   }
+  function stopBgm(){
+    bgmOn = false;
+    if (schedTimer){ clearInterval(schedTimer); schedTimer = 0; }
+    if (!actx || !activeVoices.length){ activeVoices.length = 0; return; }
+    const now = actx.currentTime;
+    const list = activeVoices.slice();
+    activeVoices.length = 0;
+    for (let i = 0; i < list.length; i++){
+      const v = list[i];
+      try{
+        if (v.stopAt <= now + 0.06) continue;
+        v.osc.onended = (function(osc, g){ return function(){ try{ osc.disconnect(); g.disconnect(); }catch(e){} }; })(v.osc, v.g);
+        v.g.gain.cancelScheduledValues(now);
+        v.g.gain.setTargetAtTime(0, now, 0.03);
+        v.osc.stop(now + 0.2);
+      }catch(e){}
+    }
+  }
+  function prepare(){ return true; }
+
   function ensureCtx(){
     setAmbientSession();
     if (actx) return true;
@@ -15040,6 +15013,13 @@ const Music = (function(){
       musicFilter = actx.createBiquadFilter();
       musicFilter.type = 'lowpass'; musicFilter.frequency.value = 3600; musicFilter.Q.value = 0.4;
       musicBus.connect(musicFilter); musicFilter.connect(actx.destination);
+      // 柔和电钢琴与弦乐 PeriodicWave（精确傅里叶合成，无高频混叠杂讯）
+      const epRe = new Float32Array(5), epIm = new Float32Array(5);
+      epIm[1] = 1; epIm[2] = 0.065; epIm[3] = 0.018;
+      epWave = actx.createPeriodicWave(epRe, epIm);
+      const pdRe = new Float32Array(4), pdIm = new Float32Array(4);
+      pdIm[1] = 1; pdIm[2] = 0.028;
+      padWave = actx.createPeriodicWave(pdRe, pdIm);
       return true;
     }catch(e){ actx = null; return false; }
   }
@@ -15048,27 +15028,9 @@ const Music = (function(){
     if (!ensureCtx()) return;
     if (actx.state && actx.state !== 'running'){ try{ actx.resume().catch(function(){}); }catch(e){} }
     started = true;
-    prepare();
-    ensureBgmBuffer();
-    if (bgmBuf && !bgmSrc){
-      try{
-        const src = actx.createBufferSource();
-        src.buffer = bgmBuf; src.loop = true;
-        src.loopStart = 0; src.loopEnd = bgmBuf.duration;
-        src.connect(musicBus);
-        // 0.6s 平滑淡入，进入无突兀
-        musicBus.gain.cancelScheduledValues(actx.currentTime);
-        musicBus.gain.setValueAtTime(0.05, actx.currentTime);
-        musicBus.gain.linearRampToValueAtTime(MUSIC_VOL, actx.currentTime + 0.6);
-        src.start(0);
-        bgmSrc = src; bgmStartAt = actx.currentTime;
-      }catch(e){ bgmSrc = null; }
-    }
+    startBgm();
   }
   function ensure(){ if (!suspended) start(); }
-  function stopBgm(){
-    if (bgmSrc){ try{ bgmSrc.stop(); }catch(e){} try{ bgmSrc.disconnect(); }catch(e){} bgmSrc = null; }
-  }
   function suspend(){
     suspended = true; stopBgm();
     if (actx){ try{ actx.suspend().catch(function(){}); }catch(e){} }
@@ -15178,9 +15140,7 @@ const Music = (function(){
   return {prepare:prepare,ensure:ensure,sfx:sfx,suspend:suspend,resume:resume,
     lastPlayed:function(){ return {kind:lastSfxKind, at:lastSfxAt}; },
     _state:function(){
-      const dur = bgmBuf ? bgmBuf.duration : 0;
-      const ct = (actx && bgmSrc) ? +((actx.currentTime - bgmStartAt) % (dur || 1)).toFixed(2) : 0;
-      return {started:started,suspended:suspended,media:bgmSrc?'webaudio-loop':'idle',currentTime:ct,duration:+dur.toFixed(2),volume:MUSIC_VOL,peak:0.15,design:'webaudio-ambient-sunshine-v2-no-pop',sessionType:(navigator.audioSession?navigator.audioSession.type:'n/a'),hasMediaElement:false,sfx:'buffered',sfxKinds:Object.keys(SFX_DUR).length,ctxState:actx?actx.state:'none'};
+      return {started:started,suspended:suspended,media:bgmOn?'webaudio-live-sched':'idle',currentTime:+(actx?actx.currentTime:0).toFixed(2),duration:musicStateDur,volume:MUSIC_VOL,peak:0.15,design:'webaudio-live-schedule-ep-pad-cosine-env',sessionType:(navigator.audioSession?navigator.audioSession.type:'n/a'),hasMediaElement:false,sfx:'buffered',sfxKinds:Object.keys(SFX_DUR).length,ctxState:actx?actx.state:'none',voices:activeVoices.length};
     }};
 })();
 
