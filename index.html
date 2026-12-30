@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231a';
+  var BUILD = '20261231b';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2464,6 +2464,25 @@ input, textarea{
   html, body { height: 100% !important; }
   #app { height: 100% !important; min-height: 100% !important; }
 }
+
+.evtBtns button.medGoBtn{
+  background:linear-gradient(180deg, rgba(34,122,106,.95), rgba(20,82,76,.97)) !important;
+  color:#dcfff2 !important; border-color:rgba(124,234,198,.5) !important;
+}
+.evtBtns button.medGoBtn:hover{
+  background:linear-gradient(180deg, rgba(42,140,122,.96), rgba(24,94,86,.98)) !important;
+  border-color:rgba(150,246,214,.62) !important;
+}
+.evtBtns button.medGoBtn.urgent{
+  background:linear-gradient(180deg, rgba(192,70,62,.97), rgba(128,36,40,.98)) !important;
+  color:#fff2ea !important; border-color:rgba(255,172,152,.68) !important;
+  animation:sickUrgentPulse 1.25s ease-in-out infinite;
+}
+.evtBtns button.medGoBtn:disabled{
+  background:linear-gradient(180deg, rgba(66,52,48,.55), rgba(42,34,36,.62)) !important;
+  color:#948177 !important; border-color:rgba(255,190,140,.12) !important;
+}
+@keyframes sickUrgentPulse{0%,100%{box-shadow:0 6px 16px rgba(0,0,0,.32), 0 0 0 rgba(255,112,100,0)}50%{box-shadow:0 6px 16px rgba(0,0,0,.32), 0 0 22px rgba(255,112,100,.55)}}
 </style>
 </head>
 <body>
@@ -2530,7 +2549,8 @@ input, textarea{
         <div class="sickTip" id="sickTip"></div>
         <div class="evtBtns">
           <button id="buyMed"><b>买药治疗</b><i id="medCost"></i></button>
-          <button id="skipMed" class="plain"><b>暂不买药</b><i>会加重，可稍后买药</i></button>
+          <button id="goHospital" class="medGoBtn"><b>🏥 去医院治疗</b><i id="hospCostTxt"></i></button>
+          <button id="skipMed" class="plain"><b>暂不治疗</b><i>先观察，只睡觉不吃药会加重</i></button>
         </div>
       </div>
     </div>
@@ -7628,7 +7648,7 @@ function drawWindowWeatherInner(now, pal){
         const sx = ((i * 19.3 + Math.sin(now * 0.0012 + i) * 8 + now * 0.012) % ww + ww) % ww + wx0;
         const sy = ((i * 17.1 + now * 0.038) % wh + wh) % wh + wy0;
         const r = 2.0 + (i % 3) * 0.6;
-        ctx.moveTo(sx + 0.8 + r, sy + 0.8); ctx.arc(sx + 0.8, sy + 0.8, r, 0, TAU);
+        ctx.moveTo(sx + 0.8 + r, sy + 0.8); ctx.arc(sx + 0.8, sy + 0.8, r, 0, Math.PI * 2);
       }
       ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,' + (0.96 * alpha).toFixed(3) + ')';
@@ -7637,7 +7657,7 @@ function drawWindowWeatherInner(now, pal){
         const sx = ((i * 19.3 + Math.sin(now * 0.0012 + i) * 8 + now * 0.012) % ww + ww) % ww + wx0;
         const sy = ((i * 17.1 + now * 0.038) % wh + wh) % wh + wy0;
         const r = 1.9 + (i % 3) * 0.6;
-        ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, TAU);
+        ctx.moveTo(sx + r, sy); ctx.arc(sx, sy, r, 0, Math.PI * 2);
       }
       ctx.fill();
     } else if (kind === 'fog'){
@@ -7649,7 +7669,7 @@ function drawWindowWeatherInner(now, pal){
       for (let i = 0; i < 18; i++){
         const hx = ((i * 29.1 + now * 0.21) % ww + ww) % ww + wx0;
         const hy = ((i * 21.7 + now * 0.62) % wh + wh) % wh + wy0;
-        ctx.moveTo(hx + 2, hy); ctx.arc(hx, hy, 2.0, 0, TAU);
+        ctx.moveTo(hx + 2, hy); ctx.arc(hx, hy, 2.0, 0, Math.PI * 2);
       }
       ctx.fill();
     }
@@ -11068,15 +11088,18 @@ function workFatigueCost(j){
 // 带病上班：允许上岗，但动作变慢、产出与职业经验打折，疲劳增加。
 function workSickMul(){
   if (!state.illness) return 1;
-  return state.illness.kind === 'fever' ? 0.50 : 0.65;
+  const inf = illnessInfo();
+  return typeof inf.workMul === 'number' ? inf.workMul : (state.illness.kind === 'fever' ? 0.50 : 0.65);
 }
 function workSickDurMul(){
   if (!state.illness) return 1;
-  return state.illness.kind === 'fever' ? 1.35 : 1.20;
+  const inf = illnessInfo();
+  return typeof inf.workDurMul === 'number' ? inf.workDurMul : (state.illness.kind === 'fever' ? 1.35 : 1.20);
 }
 function workSickFatigue(){
   if (!state.illness) return 0;
-  return state.illness.kind === 'fever' ? 4 : 2;
+  const inf = illnessInfo();
+  return typeof inf.fatCost === 'number' ? inf.fatCost : (state.illness.kind === 'fever' ? 4 : 2);
 }
 // 每次上班的手感：顺利 / 正常 / 不顺。心情差、带病、疲劳、连班、恶劣天气更容易不顺。
 const WORK_LUCK_INFO = {
@@ -11160,7 +11183,10 @@ function lifeStatus(){
   if (ready) return { key:'ready', short:'🎁 已下班', hint:'已下班，点开领工资' };
   if (weekend) return { key:'weekend', short:'🌷 周末休息', hint:'周末不上班' };
   if (state.illness){
-    return { key:'sick', short:'🤒 生病中', hint:'可带病上班，但效率打折；买药更好' };
+    const li = illnessInfo();
+    if (li.severe) return { key:'sick', short:'🚑 重度虚脱', hint:'不能上班，先去医院' };
+    if (state.illness.care && state.illness.care !== 'none') return { key:'sick', short:li.emoji + ' 待静养', hint:'已治疗，睡觉静养可康复' };
+    return { key:'sick', short:li.emoji + ' ' + li.name, hint:'效率打折，治病后睡觉' };
   }
   if (tired) return { key:'tired', short:'😮‍💨 需要休息', hint:'先休息' };
   if (count >= workLimit()) return { key:'done', short:'🏠 今日已下班', hint:'今日班次已上完' };
@@ -11191,6 +11217,7 @@ function updateLifeMini(){
 }
 function startWork(id){
   if (state.phase !== 'play' || state.busy || state.asleep) return false;
+  if (state.illness){ const sInf = illnessInfo(); if (sInf && sInf.severe){ say('重度虚脱站都站不稳，不能去上班，快去医院输液！', 3400); if (!isBlocked()) openSick(); return false; } }
   const j = JOB_DEFS.find(function(x){return x.id===id;});
   if (!j || state.work || !jobUnlocked(j).ok) return false;
   if (isWeekend()){ say('今天是' + weekdayName() + '，周末不上班。'); return false; }
@@ -11678,13 +11705,139 @@ const REWARD_EVENTS = [
 ];
 
 const ILLNESS_INFO = {
-  cold: { name:'感冒', emoji:'🤧', med:'感冒药', cost:60,
-    desc:'小禾感冒了，一直打喷嚏。',
-    tip:'不买药：2 天后转发烧；吃饱洗净休息可自愈' },
-  fever: { name:'发烧', emoji:'🤒', med:'退烧药', cost:100,
-    desc:'小禾发烧了，需要尽快吃退烧药。',
-    tip:'不买药：恢复变慢，饱食和心情会下降' }
+  cold: { name:'感冒', emoji:'🤧', med:'感冒药', cost:60, hospCost:160,
+    workMul:0.65, workDurMul:1.20, fatCost:2, sleepE:11, sleepS:6, sleepM:8,
+    cause:'气温变化或抵抗力下降',
+    desc:'小禾感冒了，一直打喷嚏、流清鼻涕。',
+    tip:'治病要吃药或去医院，再配合睡觉休息才会好；硬扛只睡觉容易烧成高烧' },
+  fever: { name:'发烧', emoji:'🤒', med:'退烧药', cost:100, hospCost:220,
+    workMul:0.50, workDurMul:1.35, fatCost:4, sleepE:20, sleepS:11, sleepM:13,
+    cause:'感冒拖延或疲劳过度',
+    desc:'小禾发烧了，额头滚烫、浑身乏力。',
+    tip:'退烧药配合睡觉能康复；硬扛会加重，医院输液恢复更快' },
+  gastro: { name:'急性肠胃炎', emoji:'🤢', med:'肠胃药', cost:90, hospCost:180,
+    workMul:0.60, workDurMul:1.30, fatCost:3, sleepE:12, sleepS:10, sleepM:12,
+    cause:'饱食长期低于 20，挨饿伤了胃',
+    desc:'小禾胃里绞痛、上吐下泻，脸色很差。',
+    tip:'肠胃炎由长期挨饿引起：吃药或就医后，按时吃饭并睡觉静养' },
+  skin: { name:'皮肤感染', emoji:'🧴', med:'抗菌药膏', cost:80, hospCost:160,
+    workMul:0.80, workDurMul:1.10, fatCost:2, sleepE:9, sleepS:6, sleepM:10,
+    cause:'清洁长期低于 20，细菌滋生',
+    desc:'小禾皮肤红肿发痒，总是忍不住想抓。',
+    tip:'注意清洁卫生，涂药膏或去医院开药后睡觉静养' },
+  blues: { name:'焦虑抑郁', emoji:'😞', med:'解郁安神药', cost:120, hospCost:240,
+    workMul:0.70, workDurMul:1.20, fatCost:3, sleepE:14, sleepS:8, sleepM:18,
+    cause:'心情长期低于 20，压抑太久',
+    desc:'小禾情绪低落到极点，提不起劲也睡不好。',
+    tip:'需要药物或心理疏导配合充足睡眠，别再独自硬撑' },
+  neura: { name:'神经衰弱', emoji:'😵', med:'安神补脑液', cost:100, hospCost:200,
+    workMul:0.60, workDurMul:1.25, fatCost:3, sleepE:14, sleepS:8, sleepM:14,
+    cause:'精力长期低于 20，睡眠不足',
+    desc:'小禾头晕耳鸣、注意力涣散、晚上失眠。',
+    tip:'脑神经长期紧绷，服药并好好睡一觉才能缓过来' },
+  overwork: { name:'过劳综合征', emoji:'🥴', med:'抗疲劳营养剂', cost:110, hospCost:220,
+    workMul:0.55, workDurMul:1.30, fatCost:5, sleepE:16, sleepS:9, sleepM:12,
+    cause:'疲劳余量长期低于 20，身体透支',
+    desc:'小禾身体严重透支，肌肉酸痛、眼前发黑。',
+    tip:'身体透支过度，必须先治疗再充分睡觉，千万别硬撑上班' },
+  collapse: { name:'重度虚脱', emoji:'🚑', med:'普通药剂', cost:460, hospCost:420, severe:true,
+    workMul:0, workDurMul:1.50, fatCost:10, sleepE:28, sleepS:20, sleepM:25,
+    cause:'五项身体指标全部长期低于 20',
+    desc:'小禾多项身体指标长期极低，已严重脱水虚脱、站立不稳，普通药救不了！',
+    tip:'必须立即去医院输液急救，治疗后回家睡觉静养才能脱离危险' }
 };
+const LOW_STAT_KEYS = ['satiety', 'clean', 'mood', 'energy', 'fatigue'];
+const LOW_STAT_TO_ILL = { satiety:'gastro', clean:'skin', mood:'blues', energy:'neura', fatigue:'overwork' };
+function freshLowDur(){ return { satiety:0, clean:0, mood:0, energy:0, fatigue:0, all:0 }; }
+function isValidIllKind(k){ return !!(k && Object.prototype.hasOwnProperty.call(ILLNESS_INFO, k)); }
+function lowStatVal(k){ return k === 'fatigue' ? fatigueNow() : Math.max(0, Math.min(100, Math.round(Number(state[k]) || 0))); }
+function ensureLowDur(){
+  if (!state.lowDur || typeof state.lowDur !== 'object') state.lowDur = freshLowDur();
+  return state.lowDur;
+}
+function triggerIllnessKind(kind, causeTxt){
+  if (!isValidIllKind(kind)) kind = 'cold';
+  state.illness = { kind:kind, days:0, care:'none' };
+  state.lastIllnessDay = state.day;
+  const info = ILLNESS_INFO[kind];
+  wfxAction('heal');
+  // 弹窗会完整展示病因和治法，不再同时叠加大横幅与长 toast 遮挡按钮；若弹窗暂时被占用则先轻声提示
+  setTimeout(function(){
+    if (state.illness && !document.getElementById('sickMask').classList.contains('show') && !pendingIllPop){
+      say(info.severe ? '🚑 小禾重度虚脱，快去医院！' : ('⚠️ 小禾得了' + info.name + '，点左上角标签治疗'), 3200);
+    }
+  }, 1200);
+  Music.sfx('bad');
+  updateUI(); save();
+  maybePopSickForIllness();
+}
+let pendingIllPop = false;
+function maybePopSickForIllness(){
+  if (!state.illness) { pendingIllPop = false; return; }
+  if (state.phase !== 'play' || state.busy || state.asleep || isBlocked()){
+    pendingIllPop = true;
+    return;
+  }
+  pendingIllPop = false;
+  openSick();
+}
+function checkLowDurRisk(){
+  const ld = ensureLowDur();
+  const infoS = illnessInfo();
+  // 1) 全部五项长期低于 20：重度虚脱，必须去医院
+  if (ld.all >= 90){
+    if (!state.illness){
+      triggerIllnessKind('collapse', '五项身体指标全部长时间低于 20，');
+      return;
+    } else if (state.illness.kind !== 'collapse'){
+      state.illness.kind = 'collapse';
+      state.illness.care = 'none';
+      say('🚑 病情恶化成重度虚脱，普通药无效，必须去医院！', 3600);
+      Music.sfx('bad');
+      updateUI(); save();
+      maybePopSickForIllness();
+      return;
+    }
+  }
+  // 2) 单项长期低于 20：进入易患期，按诱因生对应的现实疾病
+  if (state.illness) return;
+  if (state.day < 2 || (state.lastIllnessDay > 0 && state.day - state.lastIllnessDay < 1)) return;
+  let bestK = null, bestDur = 0, maxDur = 0, minVal = 100;
+  for (let i = 0; i < LOW_STAT_KEYS.length; i++){
+    const k = LOW_STAT_KEYS[i], v = lowStatVal(k);
+    if (ld[k] >= 120){
+      if (ld[k] > bestDur){ bestDur = ld[k]; bestK = k; }
+      if (ld[k] > maxDur) maxDur = ld[k];
+      if (v < minVal) minVal = v;
+    }
+  }
+  if (!bestK) return;
+  ld.rollCd = Number(ld.rollCd) || 0;
+  if (ld.rollCd > 0) return;
+  ld.rollCd = 30;
+  let p = 0.30 + (minVal <= 8 ? 0.20 : 0) + Math.min(0.30, (maxDur - 120) / 300);
+  if (itemEff('vitaminC')) p *= 0.8;
+  if (Math.random() < Math.min(0.80, p)){
+    const illK = LOW_STAT_TO_ILL[bestK] || 'cold';
+    const names = { satiety:'饱食', clean:'清洁', mood:'心情', energy:'精力', fatigue:'疲劳' };
+    triggerIllnessKind(illK, names[bestK] + '长时间低于 20，');
+  }
+}
+function accumLowMinutes(mins){
+  if (state.phase !== 'play' || !(mins > 0) || state.asleep) return;
+  const ld = ensureLowDur();
+  let allLow = true;
+  for (let i = 0; i < LOW_STAT_KEYS.length; i++){
+    const k = LOW_STAT_KEYS[i], v = lowStatVal(k);
+    if (v < 20){ ld[k] = Math.min(600, (Number(ld[k]) || 0) + mins); }
+    else if (v >= 25){ ld[k] = 0; }
+    if (v >= 20) allLow = false;
+  }
+  ld.all = allLow ? Math.min(300, (Number(ld.all) || 0) + mins) : 0;
+  if (ld.rollCd > 0) ld.rollCd = Math.max(0, ld.rollCd - mins);
+  checkLowDurRisk();
+}
+function workSickInfo(){ return illnessInfo(); }
 function maybeWakeIllness(o){
   o = o || {};
   if (state.illness) return false;
@@ -11693,7 +11846,7 @@ function maybeWakeIllness(o){
   const p = illnessRisk(o);
   if (Math.random() >= p) return false;
   const heavy = ((typeof o.fatigue === 'number' ? o.fatigue : fatigueNow()) <= 25 && (o.streak || 0) >= 4) || !!o.nightShift;
-  state.illness = { kind: Math.random() < (heavy ? 0.58 : 0.42) ? 'fever' : 'cold', days:0 };
+  state.illness = { kind: Math.random() < (heavy ? 0.58 : 0.42) ? 'fever' : 'cold', days:0, care:'none' };
   state.lastIllnessDay = state.day;
   return true;
 }
@@ -11705,7 +11858,7 @@ function freshState(){
     satiety:70, mood:70, clean:70, energy:70,
     stageShown:0,
     asleep:false, busy:false,
-    illness:null, lastIllnessDay:0, lastSuddenDay:0, lastNightShiftDay:0,
+    illness:null, lastIllnessDay:0, lastSuddenDay:0, lastNightShiftDay:0, lowDur:freshLowDur(),
     poseAct:null, eventOpen:null,
     owned:{}, worn:{}, itemDur:{},
     lastEvent:-1, rewardOpen:null, lastRewardDay:0, disasterOpen:null, lastDisasterDay:0,
@@ -11740,7 +11893,7 @@ function serializeSave(){
       fatV2:1, fatigue:fatigueNow(), workStreak:state.workStreak || 0, workedToday:!!state.workedToday, restDays:state.restDays || 0,
       lastNightShiftDay:state.lastNightShiftDay || 0,
       weekStats:ensureWeekStats(), lastWeekSummary:state.lastWeekSummary || null,
-      illness:state.illness, lastIllnessDay:state.lastIllnessDay, lastSuddenDay:state.lastSuddenDay,
+      illness:state.illness, lowDur:state.lowDur || freshLowDur(), lastIllnessDay:state.lastIllnessDay, lastSuddenDay:state.lastSuddenDay,
       owned:Object.keys(state.owned).filter(function(k){ return state.owned[k]; }), itemDur: (state.itemDur && typeof state.itemDur === 'object') ? Object.assign({}, state.itemDur) : {},
       worn:Object.keys(state.worn).filter(function(k){ return state.worn[k]; }),
       careerXp:state.careerXp || 0, salaryStep:state.salaryStep || 0,
@@ -11899,7 +12052,16 @@ function load(rawArg){
         }
       }
     }
-    if (d.illness && (d.illness.kind === 'cold' || d.illness.kind === 'fever')) s.illness = { kind:d.illness.kind, days:num(d.illness.days, 0, 99, 0) };
+    if (d.illness && isValidIllKind(d.illness.kind)){
+      const careV = d.illness.care === 'med' || d.illness.care === 'hosp' ? d.illness.care : 'none';
+      s.illness = { kind:d.illness.kind, days:num(d.illness.days, 0, 99, 0), care:careV };
+    }
+    if (d.lowDur && typeof d.lowDur === 'object'){
+      const l0 = freshLowDur();
+      for (let li = 0; li < LOW_STAT_KEYS.length; li++){ const lk = LOW_STAT_KEYS[li]; l0[lk] = num(d.lowDur[lk], 0, 600, 0); }
+      l0.all = num(d.lowDur.all, 0, 300, 0); l0.rollCd = num(d.lowDur.rollCd, 0, 60, 0);
+      s.lowDur = l0;
+    }
     const sApMax = Math.max(1, 3 + (s.level >= 4 ? 1 : 0) + (s.level >= 12 ? 1 : 0));
     s.ap = Math.min(sApMax, Math.max(0, s.ap));
     if (typeof d.clockMin === 'number' && isFinite(d.clockMin)) s.clockMin = Math.max(7 * 60, Math.min(23 * 60, Math.round(d.clockMin)));
@@ -13200,11 +13362,11 @@ function drawWeatherParticles(now, kind, night, fade){
       const q = P(WX_RAIN_SPOTS[i][0], WX_RAIN_SPOTS[i][1], 0.03);
       ctx.strokeStyle = 'rgba(234,248,255,' + ((1 - ph) * (slow ? 0.38 : 0.52) * A).toFixed(3) + ')';
       ctx.lineWidth = 1.15;
-      ctx.beginPath(); ctx.ellipse(q[0], q[1], (3.2 + ph * 11) * rk, (1.3 + ph * 4.4) * rk, 0, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], (3.2 + ph * 11) * rk, (1.3 + ph * 4.4) * rk, 0, 0, Math.PI * 2); ctx.stroke();
       const ph2 = (ph + 0.5) % 1;
       ctx.strokeStyle = 'rgba(234,248,255,' + ((1 - ph2) * (slow ? 0.24 : 0.34) * A).toFixed(3) + ')';
       ctx.lineWidth = 0.9;
-      ctx.beginPath(); ctx.ellipse(q[0], q[1], (2.2 + ph2 * 8) * rk, (0.9 + ph2 * 3.2) * rk, 0, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(q[0], q[1], (2.2 + ph2 * 8) * rk, (0.9 + ph2 * 3.2) * rk, 0, 0, Math.PI * 2); ctx.stroke();
     }
   }
 
@@ -13234,7 +13396,7 @@ function drawWeatherParticles(now, kind, night, fade){
       g.addColorStop(0, 'rgba(' + snowCol + ',' + ((isNight ? 0.14 : 0.24) * A).toFixed(3) + ')');
       g.addColorStop(1, 'rgba(' + snowCol + ',0)');
       ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(0, 0, rad, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
     const span = bgW + 80;
@@ -13250,7 +13412,7 @@ function drawWeatherParticles(now, kind, night, fade){
         const x = bgX - 40 + (((i * 79.3 + now * 0.001 * 36 * sp + drift) % span + span) % span);
         const y = bgY - 20 + ((i * 53.7 + now * 0.001 * 62 * sp * (0.85 + (i % 3) * 0.1)) % (bgH + 40));
         const r = 1.2 + (i % 4) * 0.42;
-        ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU);
+        ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
       }
       ctx.fill();
     }
@@ -13287,7 +13449,7 @@ function drawWeatherParticles(now, kind, night, fade){
       const x = bgX - 40 + (((i * 79.3 + now * 0.001 * 36 * sp + drift) % span + span) % span);
       const y = bgY - 20 + ((i * 53.7 + now * 0.001 * 62 * sp * (0.85 + (i % 3) * 0.1)) % (bgH + 40));
       const r = 2.4 + (i % 3) * 0.45;
-      ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU);
+      ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2);
     }
     ctx.fill();
   }
@@ -13376,7 +13538,7 @@ function drawWeatherParticles(now, kind, night, fade){
       glow(q[0], q[1], 9 + (i % 3) * 2, '218,255,132', a);
       ctx.restore();
       ctx.fillStyle = 'rgba(250,255,196,' + Math.min(1, a * 1.2).toFixed(3) + ')';
-      ctx.beginPath(); ctx.arc(q[0], q[1], 1.55, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(q[0], q[1], 1.55, 0, Math.PI * 2); ctx.fill();
     }
   }
   ctx.restore();
@@ -13384,23 +13546,182 @@ function drawWeatherParticles(now, kind, night, fade){
 function envWaveHeat(ph){ return Math.sin(ph * Math.PI); }
 
 function drawSickFx(now){
-  if (!state.illness || state.asleep) return;
-  const q = P(state.cat.x, state.cat.y, 1.62 + 0.05 * Math.sin(now / 480));
+  if (state.phase !== 'play' || state.asleep) return;
+  const q = P(state.cat.x, state.cat.y, 3.05 + 0.05 * Math.sin(now / 480));
   ctx.save();
-  // 头顶的小气泡
+  if (!state.illness){
+    // 未生病但某指标长期偏低的亚健康预警（间歇出现，提醒及时照顾）
+    const ld = ensureLowDur();
+    let warnKey = null, best = 14;
+    const tipsMap = { satiety:'饿得胃疼了', clean:'身上脏得难受', mood:'心情很低落', energy:'困得快睁不开眼', fatigue:'累得站不稳了' };
+    for (let i = 0; i < LOW_STAT_KEYS.length; i++){
+      const k = LOW_STAT_KEYS[i];
+      if (lowStatVal(k) < 20 && (ld[k] || 0) > best){ best = ld[k]; warnKey = k; }
+    }
+    if (warnKey && (now % 8500) < 3200){
+      ctx.globalAlpha = Math.min(1, (now % 8500) / 300, (3200 - (now % 8500)) / 400);
+      const txt = tipsMap[warnKey];
+      ctx.font = 'bold 11px system-ui,sans-serif';
+      const tw = ctx.measureText(txt).width + 18;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(q[0] - tw / 2, q[1] - 11, tw, 22, 11); else ctx.rect(q[0] - tw / 2, q[1] - 11, tw, 22);
+      ctx.fillStyle = 'rgba(72,42,40,.88)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,164,140,.65)'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = '#ffd9c8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(txt, q[0], q[1] + 0.5);
+    }
+    ctx.restore();
+    return;
+  }
+  const info = illnessInfo(), kind = state.illness.kind || 'cold', care = state.illness.care || 'none';
+  const bodyQ = P(state.cat.x, state.cat.y, 0.90), faceQ = P(state.cat.x, state.cat.y, 2.02);
+  const kCol = kind === 'fever' || kind === 'collapse' ? '#ff8f80' : (kind === 'gastro' ? '#a8d878' : (kind === 'blues' ? '#8e9cc4' : '#8ec8f2'));
+  // 1) 病种专属画面表现
+  if (kind === 'fever'){
+    ctx.save();
+    for (let s = -1; s <= 1; s += 2){
+      ctx.fillStyle = 'rgba(255,118,104,.28)';
+      ctx.beginPath(); ctx.ellipse(faceQ[0] + s * 13, faceQ[1] + 3, 7.5, 4.8, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let h = 0; h < 3; h++){
+      const hx = q[0] - 12 + h * 12, ph0 = (now / 1100 + h * 0.3) % 1;
+      ctx.globalAlpha = (1 - ph0) * 0.8;
+      ctx.strokeStyle = '#ff9b78';
+      ctx.beginPath();
+      for (let k = 0; k <= 6; k++){
+        const yy = q[1] + 4 - ph0 * 16 - k * 3.4, xx = hx + Math.sin(k * 0.9 + now / 160 + h) * 2.6;
+        if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (kind === 'cold'){
+    const ph = (now % 2400) / 2400;
+    if (ph < 0.3){
+      const u = ph / 0.3;
+      ctx.save();
+      for (let r = 0; r < 3; r++){
+        const rr = 8 + u * 34 + r * 7;
+        ctx.globalAlpha = (1 - u) * (0.55 - r * 0.12);
+        ctx.strokeStyle = '#bfe6ff'; ctx.lineWidth = 2.2 - r * 0.5;
+        ctx.beginPath(); ctx.arc(q[0] - 8, q[1] + 8, rr, -0.5, Math.PI * 1.15); ctx.stroke();
+      }
+      for (let d = 0; d < 5; d++){
+        const ang = -0.3 + d * 0.55, dist = 14 + u * 30;
+        ctx.globalAlpha = (1 - u) * 0.8; ctx.fillStyle = '#bfe8ff';
+        ctx.beginPath(); ctx.arc(q[0] - 8 + Math.cos(ang) * dist, q[1] + 8 + Math.sin(ang) * dist * 0.7, 2.1, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+  } else if (kind === 'gastro'){
+    ctx.save();
+    const wob = Math.sin(now / 190) * 3;
+    ctx.strokeStyle = 'rgba(164,210,104,.55)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(bodyQ[0] + wob, bodyQ[1] - 6, 16 + Math.sin(now / 280) * 3, 11, 0, 0, Math.PI * 2); ctx.stroke();
+    for (let g = 0; g < 4; g++){
+      const gp = ((now / 1500) + g * 0.25) % 1;
+      ctx.globalAlpha = (1 - gp) * 0.8;
+      ctx.fillStyle = g % 2 ? '#b9e284' : '#8fc464';
+      ctx.beginPath(); ctx.arc(bodyQ[0] - 12 + g * 8 + Math.sin(gp * 5 + g) * 3, bodyQ[1] - gp * 32, 3 + (g % 2), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  } else if (kind === 'skin'){
+    ctx.save();
+    for (let p = 0; p < 6; p++){
+      const side = p % 2 ? 1 : -1;
+      ctx.globalAlpha = 0.4 + 0.4 * Math.sin(now / 210 + p * 1.4);
+      ctx.fillStyle = '#ef6b6b';
+      ctx.beginPath(); ctx.arc(bodyQ[0] + side * (18 + (p % 3) * 4), bodyQ[1] - 16 + (p - 2) * 6, 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+    // 抓痒动作弧线
+    ctx.strokeStyle = 'rgba(255,220,170,.8)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+    const itch = Math.sin(now / 120) * 4;
+    for (let a = 0; a < 2; a++){
+      ctx.beginPath(); ctx.arc(bodyQ[0] + (a ? 24 : -24) + itch * (a ? 1 : -1), bodyQ[1] - 8 + a * 6, 6, -0.9, 0.9); ctx.stroke();
+    }
+    ctx.restore();
+  } else if (kind === 'blues'){
+    ctx.save();
+    const cloudY = q[1] - 24, sway = Math.sin(now / 900) * 2;
+    ctx.fillStyle = 'rgba(98,108,132,.85)';
+    ctx.beginPath();
+    ctx.arc(q[0] - 9 + sway, cloudY, 8, 0, Math.PI * 2);
+    ctx.arc(q[0] + sway, cloudY - 4, 10, 0, Math.PI * 2);
+    ctx.arc(q[0] + 10 + sway, cloudY, 8, 0, Math.PI * 2);
+    ctx.fill();
+    for (let r = 0; r < 4; r++){
+      const rp = ((now / 900) + r * 0.25) % 1;
+      ctx.globalAlpha = (1 - rp) * 0.8;
+      ctx.strokeStyle = '#8fb8e8'; ctx.lineWidth = 1.5;
+      const rx = q[0] - 10 + r * 7 + sway;
+      ctx.beginPath(); ctx.moveTo(rx, cloudY + 7 + rp * 10); ctx.lineTo(rx - 1.5, cloudY + 13 + rp * 12); ctx.stroke();
+    }
+    ctx.restore();
+  } else if (kind === 'neura' || kind === 'overwork' || kind === 'collapse'){
+    const cnt = kind === 'collapse' ? 6 : (kind === 'neura' ? 5 : 4);
+    const spin = now / (kind === 'collapse' ? 420 : 700);
+    const radX = kind === 'collapse' ? 28 : 23, radY = kind === 'collapse' ? 10 : 8;
+    for (let n = 0; n < cnt; n++){
+      const a = spin + n * (Math.PI * 2 / cnt);
+      star(q[0] + Math.cos(a) * radX, q[1] - 4 + Math.sin(a) * radY, kind === 'collapse' ? 5 : 4.3, a, n % 2 ? '#ffd35c' : '#ffb84d', 0.95);
+    }
+    if (kind === 'overwork' || kind === 'collapse'){
+      for (let d = 0; d < 3; d++){
+        const dp = ((now / 1050) + d * 0.33) % 1;
+        ctx.save(); ctx.globalAlpha = (1 - dp) * 0.85; ctx.fillStyle = '#9ad8f5';
+        ctx.beginPath(); ctx.ellipse(q[0] - 22 + d * 21, q[1] + 6 + dp * 24, 2.2, 3.5, 0.15, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+  // 2) 头顶病种胶囊气泡 + 已治疗静养标记
   ctx.beginPath(); ctx.arc(q[0], q[1], 13, 0, Math.PI * 2);
   ctx.fillStyle = 'rgba(255,248,238,.95)'; ctx.fill();
-  ctx.strokeStyle = '#e48f86'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = care !== 'none' ? '#7fd6a4' : '#e48f86'; ctx.lineWidth = 2; ctx.stroke();
   ctx.font = '15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(state.illness.kind === 'fever' ? '🤒' : '🤧', q[0], q[1] + 0.5);
-  // 小汗珠 / 寒气
-  for (let i = 0; i < 3; i++){
-    const ph = ((now / 900) + i * 0.34) % 1;
-    const sx = q[0] - 20 - i * 4 + Math.sin(ph * 4 + i) * 3;
-    const sy = q[1] + 2 + ph * 15;
-    ctx.globalAlpha = (1 - ph) * 0.8;
-    ctx.fillStyle = state.illness.kind === 'fever' ? '#ff9b8c' : '#8ec8f2';
-    ctx.beginPath(); ctx.ellipse(sx, sy, 2.3, 3.6, 0.25, 0, Math.PI * 2); ctx.fill();
+  ctx.fillText(info.emoji, q[0], q[1] + 0.5);
+  if (care !== 'none'){
+    // 已吃药/输液后在家静养：身周浮起柔和绿光与恢复十字
+    ctx.save();
+    for (let h = 0; h < 5; h++){
+      const hp = ((now / 1900) + h * 0.2) % 1;
+      const hx = bodyQ[0] + Math.sin(h * 2.3 + now / 600) * 24, hy = bodyQ[1] + 10 - hp * 52;
+      ctx.globalAlpha = Math.sin(hp * Math.PI) * 0.85;
+      ctx.strokeStyle = '#86e3ab'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hx - 3.5, hy); ctx.lineTo(hx + 3.5, hy);
+      ctx.moveTo(hx, hy - 3.5); ctx.lineTo(hx, hy + 3.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.font = 'bold 10px system-ui,sans-serif';
+    const lbl = '已治疗 · 待睡觉';
+    const lw2 = ctx.measureText(lbl).width + 14;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(q[0] - lw2 / 2, q[1] + 16, lw2, 17, 8.5); else ctx.rect(q[0] - lw2 / 2, q[1] + 16, lw2, 17);
+    ctx.fillStyle = 'rgba(28,84,62,.88)'; ctx.fill();
+    ctx.fillStyle = '#c9ffe0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(lbl, q[0], q[1] + 24.5);
+    ctx.restore();
+  }
+  if (kind === 'collapse'){
+    const pulse = 0.5 + 0.5 * Math.sin(now / 220);
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.4 * pulse;
+    ctx.strokeStyle = '#ff5f58'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(bodyQ[0], bodyQ[1] + 8, 28 + pulse * 6, 13 + pulse * 3, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 11px system-ui,sans-serif';
+    const txt = '速去医院输液';
+    const tw = ctx.measureText(txt).width + 16;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(q[0] - tw / 2, q[1] - 30, tw, 19, 9.5); else ctx.rect(q[0] - tw / 2, q[1] - 30, tw, 19);
+    ctx.fillStyle = '#d63f3a'; ctx.fill();
+    ctx.fillStyle = '#fff6f0'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, q[0], q[1] - 20.5);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -14868,7 +15189,7 @@ const Music = (function(){
     const TAU = Math.PI * 2;
     function mtof(m){ return 440 * Math.pow(2, (m - 69) / 12); }
     function put(tSec, durSec, midi, vol, kind){
-      const f = mtof(midi), w = TAU * f / SR, w2 = w * 2, w3 = w * 3;
+      const f = mtof(midi), w = Math.PI * 2 * f / SR, w2 = w * 2, w3 = w * 3;
       const len = Math.round((durSec + (kind === 'pad' ? 0.56 : kind === 'bass' ? 0.42 : kind === 'arp' ? 0.4 : 0.7)) * SR);
       const startIdx = Math.round(tSec * SR);
       let ph = 0, ph2 = 0;
@@ -14879,10 +15200,10 @@ const Music = (function(){
         let env = 1;
         if (i < aS){ const u = i / aS; env = 0.5 - 0.5 * Math.cos(Math.PI * u); }
         if (leftS < rS){ const u = leftS / rS; env *= 0.5 - 0.5 * Math.cos(Math.PI * u); }
-        const s1 = Math.sin(ph); ph += w; if (ph >= TAU) ph -= TAU;
+        const s1 = Math.sin(ph); ph += w; if (ph >= Math.PI * 2) ph -= Math.PI * 2;
         let tone;
         if (kind === 'pad'){
-          ph2 += w * 1.0007; if (ph2 >= TAU) ph2 -= TAU;
+          ph2 += w * 1.0007; if (ph2 >= Math.PI * 2) ph2 -= Math.PI * 2;
           tone = s1 * 0.86 + Math.sin(ph2) * 0.14;
         } else if (kind === 'bass'){
           tone = s1 * 0.95 + Math.sin(ph * 2) * 0.05;
@@ -15548,6 +15869,11 @@ function enterActDo(as, now){
   state.cat.tx = state.cat.x; state.cat.ty = state.cat.y;
   state.cat.nextMove = now + 60000;
   _catNav = null;
+  if (as.kind === 'hospital'){
+    const tEl = document.getElementById('toast');
+    if (tEl){ tEl.classList.remove('show'); }
+    if (typeof toastTimer !== 'undefined') clearTimeout(toastTimer);
+  }
   if (as.kind === 'sleep'){
     state.asleep = true;
     state.poseAct = null;
@@ -15628,6 +15954,14 @@ function finishActSession(now){
     applyDailyActResult(as.kind, as.data);
     return;
   }
+  if (as.kind === 'med'){
+    applyMedCareResult(as.data || {});
+    return;
+  }
+  if (as.kind === 'hospital'){
+    applyHospitalCareResult(as.data || {});
+    return;
+  }
   if (as.kind === 'itemFix' || as.kind === 'itemNew'){
     const it = SHOP_ITEMS.find(function(x){ return x.id === as.iid; });
     const isNew = as.kind === 'itemNew';
@@ -15668,6 +16002,261 @@ function finishActSession(now){
   else if (as.kind === 'villaUp'){ applyVillaUpNow(as.data); }
   else { updateUI(); save(); return; }
   maybeRandomEvents();
+}
+
+
+function hospRoundRect(x, y, w, h, r){
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+}
+const HOSP_TALKS = ['先输液补充水分和药效','回去要按时吃饭，别饿着','身体太亏了，得多睡觉休息','别熬夜硬撑，病好再上班','再观察一会儿，指标在回升'];
+function drawHospitalSceneOverlay(now){
+  const as = state.actSession;
+  if (!as || as.kind !== 'hospital' || as.phase !== 'do' || state.phase !== 'play') return;
+  const el = Math.max(0, now - as.t0);
+  const fade = Math.max(0, Math.min(1, el / 520, (as.dur - el) / 520));
+  if (fade <= 0.01) return;
+  const ratio = Math.min(1, el / Math.max(1, as.dur));
+  const W = cw || window.innerWidth, H = ch || window.innerHeight;
+  const u = Math.min(W / 393, H / 780);
+  const cx0 = W * 0.5;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  // 背景：柔和病房墙与地面
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, '#dceef4');
+  bgGrad.addColorStop(0.62, '#f4f8f7');
+  bgGrad.addColorStop(0.621, '#c9d8df');
+  bgGrad.addColorStop(1, '#aebfca');
+  ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
+  // 地面瓷砖缝
+  ctx.strokeStyle = 'rgba(120,148,164,.25)'; ctx.lineWidth = 1;
+  const floorY = H * 0.62;
+  for (let i = -5; i <= 5; i++){
+    ctx.beginPath(); ctx.moveTo(cx0 + i * 46 * u, floorY); ctx.lineTo(cx0 + i * 120 * u, H); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(0, floorY + 36 * u); ctx.lineTo(W, floorY + 36 * u); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, floorY + 92 * u); ctx.lineTo(W, floorY + 92 * u); ctx.stroke();
+
+  // 顶部医院标牌（圆角白卡 + 蓝十字圆标）
+  const badgeW = Math.min(W - 44, 290 * u), badgeY = Math.max(158, H * 0.195);
+  hospRoundRect(cx0 - badgeW / 2, badgeY, badgeW, 48 * u, 15 * u);
+  ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(96,166,198,.4)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx0 - badgeW / 2 + 27 * u, badgeY + 24 * u, 15 * u, 0, Math.PI * 2);
+  ctx.fillStyle = '#3aa5c8'; ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(cx0 - badgeW / 2 + 23.5 * u, badgeY + 15 * u, 7 * u, 18 * u);
+  ctx.fillRect(cx0 - badgeW / 2 + 18 * u, badgeY + 20.5 * u, 18 * u, 7 * u);
+  ctx.fillStyle = '#24566e'; ctx.font = 'bold ' + Math.round(15 * u) + 'px system-ui,sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('社区医院 · 输液观察室', cx0 - badgeW / 2 + 50 * u, badgeY + 24 * u);
+
+  // 窗户与阳光
+  const winW = 92 * u, winH = 82 * u, winX = cx0 - W * 0.30 - winW / 2, winY = badgeY + 64 * u;
+  hospRoundRect(winX, winY, winW, winH, 12 * u);
+  const wg = ctx.createLinearGradient(winX, winY, winX + winW, winY + winH);
+  wg.addColorStop(0, '#aee0f5'); wg.addColorStop(1, '#f6f3d8');
+  ctx.fillStyle = wg; ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4 * u; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(winX + winW / 2, winY); ctx.lineTo(winX + winW / 2, winY + winH);
+  ctx.moveTo(winX, winY + winH * 0.55); ctx.lineTo(winX + winW, winY + winH * 0.55);
+  ctx.lineWidth = 2.5 * u; ctx.stroke();
+  // 窗台绿植
+  ctx.fillStyle = '#d69c72'; ctx.fillRect(winX + winW - 30 * u, winY + winH - 16 * u, 20 * u, 16 * u);
+  ctx.fillStyle = '#6dbb7a';
+  ctx.beginPath(); ctx.arc(winX + winW - 20 * u, winY + winH - 22 * u, 12 * u, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(winX + winW - 28 * u, winY + winH - 18 * u, 8 * u, 0, Math.PI * 2); ctx.fill();
+
+  // 心电监护仪（右侧）与跳动波形
+  const monX = Math.min(W - 80 * u, cx0 + W * 0.22), monY = badgeY + 76 * u;
+  ctx.strokeStyle = '#8fa4b2'; ctx.lineWidth = 4 * u;
+  ctx.beginPath(); ctx.moveTo(monX + 36 * u, monY + 66 * u); ctx.lineTo(monX + 36 * u, floorY + 10 * u); ctx.stroke();
+  hospRoundRect(monX, monY, 72 * u, 54 * u, 9 * u);
+  ctx.fillStyle = '#2c3d4a'; ctx.fill();
+  ctx.strokeStyle = '#cfdde6'; ctx.lineWidth = 2 * u; ctx.stroke();
+  hospRoundRect(monX + 6 * u, monY + 6 * u, 60 * u, 34 * u, 4 * u);
+  ctx.fillStyle = '#16302c'; ctx.fill();
+  ctx.strokeStyle = '#5ef2a8'; ctx.lineWidth = 1.8 * u;
+  ctx.beginPath();
+  for (let k = 0; k <= 26; k++){
+    const px = monX + 8 * u + k * (56 * u / 26);
+    const tWave = ((now / 650) + k * 0.12) % 1;
+    let py = monY + 23 * u + Math.sin(k * 1.4) * 1.4 * u;
+    if (tWave > 0.42 && tWave < 0.5) py -= (tWave - 0.42) * 230 * u;
+    else if (tWave >= 0.5 && tWave < 0.56) py -= 18 * u - (tWave - 0.5) * 300 * u;
+    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#8ef2bd'; ctx.font = 'bold ' + Math.round(10 * u) + 'px monospace'; ctx.textAlign = 'right';
+  ctx.fillText(String(Math.round(86 - ratio * 12)), monX + 64 * u, monY + 48 * u);
+
+  // 病床（床架、床头栏杆、床垫、枕头）
+  const bedY = H * 0.60, bedW = Math.min(W * 0.70, 270 * u), bedH = 56 * u;
+  const bedX = cx0 - bedW / 2 - 10 * u;
+  // 床腿与滚轮
+  ctx.strokeStyle = '#9fb2be'; ctx.lineWidth = 5 * u; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(bedX + 20 * u, bedY + bedH); ctx.lineTo(bedX + 20 * u, bedY + bedH + 34 * u);
+  ctx.moveTo(bedX + bedW - 20 * u, bedY + bedH); ctx.lineTo(bedX + bedW - 20 * u, bedY + bedH + 34 * u);
+  ctx.stroke();
+  ctx.fillStyle = '#5c6f7b';
+  ctx.beginPath(); ctx.arc(bedX + 20 * u, bedY + bedH + 37 * u, 6 * u, 0, Math.PI * 2); ctx.arc(bedX + bedW - 20 * u, bedY + bedH + 37 * u, 6 * u, 0, Math.PI * 2); ctx.fill();
+  // 床头板（左侧）
+  hospRoundRect(bedX - 10 * u, bedY - 48 * u, 14 * u, 104 * u, 6 * u);
+  ctx.fillStyle = '#7fb6d4'; ctx.fill();
+  hospRoundRect(bedX + bedW - 4 * u, bedY - 34 * u, 12 * u, 90 * u, 6 * u);
+  ctx.fillStyle = '#9ccbe3'; ctx.fill();
+  // 床垫
+  hospRoundRect(bedX, bedY, bedW, bedH, 12 * u);
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.strokeStyle = '#c7dce8'; ctx.lineWidth = 1.5 * u; ctx.stroke();
+  // 枕头
+  hospRoundRect(bedX + 10 * u, bedY - 14 * u, 66 * u, 34 * u, 12 * u);
+  ctx.fillStyle = '#e8f5fc'; ctx.fill(); ctx.stroke();
+
+  // 小禾躺在病床上（头部 + 刘海 + 表情随治疗进度舒缓）
+  const headX = bedX + 42 * u, headY = bedY - 6 * u;
+  // 身体轮廓（被子下）
+  hospRoundRect(bedX + 68 * u, bedY - 14 * u, bedW - 84 * u, 50 * u, 18 * u);
+  ctx.fillStyle = '#9ad6e8'; ctx.fill();
+  ctx.strokeStyle = '#6fb5cc'; ctx.lineWidth = 1.6 * u; ctx.stroke();
+  // 被子折边条纹
+  ctx.strokeStyle = 'rgba(255,255,255,.65)'; ctx.lineWidth = 2 * u;
+  for (let b = 0; b < 4; b++){
+    const bxL = bedX + (96 + b * 34) * u;
+    ctx.beginPath(); ctx.moveTo(bxL, bedY - 10 * u); ctx.lineTo(bxL - 10 * u, bedY + 32 * u); ctx.stroke();
+  }
+  // 脸
+  ctx.beginPath(); ctx.ellipse(headX, headY, 24 * u, 22 * u, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffe6cf'; ctx.fill();
+  // 生病潮红随进度消退
+  const blushA = (1 - ratio) * 0.5;
+  if (blushA > 0.02){
+    ctx.fillStyle = 'rgba(255,110,110,' + blushA.toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(headX - 12 * u, headY + 5 * u, 5.5 * u, 0, Math.PI * 2); ctx.arc(headX + 12 * u, headY + 5 * u, 5.5 * u, 0, Math.PI * 2); ctx.fill();
+  }
+  // 头发（与角色一致的深棕短发）
+  ctx.fillStyle = '#3c2b25';
+  ctx.beginPath(); ctx.arc(headX, headY - 5 * u, 24 * u, Math.PI * 0.95, Math.PI * 2.05); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(headX - 17 * u, headY - 3 * u, 7 * u, 10 * u, -0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(headX + 17 * u, headY - 3 * u, 7 * u, 10 * u, 0.3, 0, Math.PI * 2); ctx.fill();
+  // 眼睛（闭眼休息的弯月）与嘴巴
+  ctx.strokeStyle = '#4a332a'; ctx.lineWidth = 2 * u; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(headX - 8.5 * u, headY + 3 * u, 4 * u, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+  ctx.beginPath(); ctx.arc(headX + 8.5 * u, headY + 3 * u, 4 * u, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+  ctx.beginPath(); ctx.arc(headX, headY + 10 * u, 3.2 * u, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+
+  // 小禾露在被子外的手臂（贴着输液胶布）
+  const handX = bedX + 104 * u, handY = bedY - 16 * u;
+  ctx.strokeStyle = '#ffe6cf'; ctx.lineWidth = 11 * u; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(bedX + 82 * u, bedY + 2 * u); ctx.lineTo(handX, handY); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(handX - 4 * u, handY - 6 * u, 8 * u, 11 * u);
+
+  // 输液架 + 吊瓶（药液随进度减少）+ 软管 + 滴液
+  const poleX = bedX + 122 * u, poleTop = bedY - 168 * u;
+  ctx.strokeStyle = '#aebec8'; ctx.lineWidth = 4 * u;
+  ctx.beginPath(); ctx.moveTo(poleX, poleTop); ctx.lineTo(poleX, bedY + 34 * u); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(poleX - 16 * u, poleTop); ctx.lineTo(poleX + 4 * u, poleTop); ctx.stroke();
+  // 底座轮
+  ctx.beginPath(); ctx.moveTo(poleX - 14 * u, bedY + 34 * u); ctx.lineTo(poleX + 14 * u, bedY + 34 * u); ctx.stroke();
+  // 吊瓶瓶身
+  const botX = poleX - 22 * u, botY = poleTop + 4 * u;
+  hospRoundRect(botX, botY, 16 * u, 36 * u, 5 * u);
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill();
+  ctx.strokeStyle = '#9db4c4'; ctx.lineWidth = 1.5 * u; ctx.stroke();
+  const liqH = 30 * u * (0.85 - 0.68 * ratio);
+  ctx.fillStyle = 'rgba(150,220,255,.85)';
+  ctx.fillRect(botX + 2 * u, botY + 34 * u - liqH, 12 * u, liqH);
+  ctx.fillStyle = '#8fb8cf'; ctx.fillRect(botX + 5 * u, botY + 36 * u, 6 * u, 5 * u);
+  // 软管（从吊瓶到手背的柔和贝塞尔曲线）
+  ctx.strokeStyle = 'rgba(180,225,250,.92)'; ctx.lineWidth = 2 * u;
+  ctx.beginPath(); ctx.moveTo(botX + 8 * u, botY + 41 * u);
+  ctx.quadraticCurveTo(botX + 6 * u, handY - 30 * u, handX, handY - 4 * u); ctx.stroke();
+  // 管内流动的小液滴
+  for (let dp = 0; dp < 3; dp++){
+    const ph = ((now / 1100) + dp / 3) % 1;
+    const t1 = 1 - ph, qx0 = botX + 8 * u, qy0 = botY + 41 * u, qcx = botX + 6 * u, qcy = handY - 30 * u;
+    const px = t1 * t1 * qx0 + 2 * t1 * ph * qcx + ph * ph * handX;
+    const py = t1 * t1 * qy0 + 2 * t1 * ph * qcy + ph * ph * (handY - 4 * u);
+    ctx.fillStyle = '#6ec8ff';
+    ctx.beginPath(); ctx.arc(px, py, 1.8 * u, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // 医生（白大褂、口罩、病历夹，身体微倾做检查）
+  const docX = cx0 + bedW * 0.42 + 24 * u, docFootY = floorY + 46 * u;
+  const lean = Math.sin(now / 700) * 0.05;
+  ctx.save();
+  ctx.translate(docX, docFootY);
+  ctx.rotate(lean);
+  // 影子
+  ctx.fillStyle = 'rgba(60,80,95,.18)';
+  ctx.beginPath(); ctx.ellipse(0, 2 * u, 30 * u, 8 * u, 0, 0, Math.PI * 2); ctx.fill();
+  // 裤子与鞋
+  ctx.fillStyle = '#506b84';
+  ctx.fillRect(-14 * u, -44 * u, 11 * u, 40 * u); ctx.fillRect(3 * u, -44 * u, 11 * u, 40 * u);
+  ctx.fillStyle = '#33424f';
+  hospRoundRect(-17 * u, -7 * u, 15 * u, 7 * u, 3 * u); ctx.fill();
+  hospRoundRect(2 * u, -7 * u, 15 * u, 7 * u, 3 * u); ctx.fill();
+  // 白大褂
+  hospRoundRect(-22 * u, -100 * u, 44 * u, 62 * u, 10 * u);
+  ctx.fillStyle = '#ffffff'; ctx.fill();
+  ctx.strokeStyle = '#c7d6e0'; ctx.lineWidth = 1.5 * u; ctx.stroke();
+  // 蓝色内衬与听诊器
+  ctx.fillStyle = '#5bb2d6';
+  ctx.beginPath(); ctx.moveTo(-8 * u, -98 * u); ctx.lineTo(8 * u, -98 * u); ctx.lineTo(0, -74 * u); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#6f8494'; ctx.lineWidth = 2.2 * u;
+  ctx.beginPath(); ctx.arc(0, -80 * u, 9 * u, 0, Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, -70 * u, 4.2 * u, 0, Math.PI * 2); ctx.fillStyle = '#6f8494'; ctx.fill();
+  // 红十字胸牌
+  ctx.fillStyle = '#ef6b6b'; ctx.fillRect(9 * u, -88 * u, 7 * u, 2.6 * u); ctx.fillRect(11.2 * u, -90.2 * u, 2.6 * u, 7 * u);
+  // 头与头发、口罩
+  ctx.beginPath(); ctx.arc(0, -116 * u, 17 * u, 0, Math.PI * 2); ctx.fillStyle = '#ffe4cc'; ctx.fill();
+  ctx.fillStyle = '#4d3b32';
+  ctx.beginPath(); ctx.arc(0, -121 * u, 17.5 * u, Math.PI, Math.PI * 2); ctx.fill();
+  hospRoundRect(-12 * u, -117 * u, 24 * u, 12 * u, 5 * u); ctx.fillStyle = '#a8e4f5'; ctx.fill();
+  ctx.fillStyle = '#3a2d28';
+  ctx.beginPath(); ctx.arc(-6 * u, -120 * u, 1.8 * u, 0, Math.PI * 2); ctx.arc(6 * u, -120 * u, 1.8 * u, 0, Math.PI * 2); ctx.fill();
+  // 病历夹与写字的手
+  ctx.save();
+  ctx.translate(-18 * u, -72 * u); ctx.rotate(-0.25 + Math.sin(now / 180) * 0.06);
+  hospRoundRect(-11 * u, -13 * u, 24 * u, 28 * u, 3 * u);
+  ctx.fillStyle = '#d9b07c'; ctx.fill();
+  ctx.fillStyle = '#fffaf0'; ctx.fillRect(-8 * u, -9 * u, 18 * u, 21 * u);
+  ctx.restore();
+  ctx.restore();
+
+  // 医生对话气泡（轮换温馨提示）
+  const talkIdx = Math.floor(el / 2200) % HOSP_TALKS.length;
+  const talk = HOSP_TALKS[talkIdx];
+  ctx.font = 'bold ' + Math.round(12.5 * u) + 'px system-ui,sans-serif';
+  const talkW = Math.min(W - 32, ctx.measureText(talk).width + 26);
+  const talkX = Math.max(16, Math.min(W - talkW - 16, docX - talkW / 2));
+  const talkY = docFootY - 158 * u;
+  hospRoundRect(talkX, talkY, talkW, 30 * u, 14 * u);
+  ctx.fillStyle = 'rgba(255,255,255,.96)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(92,164,192,.5)'; ctx.lineWidth = 1.4 * u; ctx.stroke();
+  ctx.fillStyle = '#2b6b85'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(talk, talkX + talkW / 2, talkY + 15 * u);
+
+  // 底部进度横幅
+  const barW = Math.min(W - 48, 330 * u), barX = cx0 - barW / 2, barY = Math.min(H - 96, floorY + 118 * u);
+  hospRoundRect(barX, barY, barW, 70 * u, 20 * u);
+  ctx.fillStyle = 'rgba(30,58,70,.88)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(140,224,240,.35)'; ctx.lineWidth = 1.5 * u; ctx.stroke();
+  ctx.fillStyle = '#e8fbff'; ctx.font = 'bold ' + Math.round(14 * u) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🏥 医院输液治疗中 · ' + Math.floor(ratio * 100) + '%', cx0, barY + 21 * u);
+  // 进度槽
+  const pgW = barW - 40 * u, pgX = cx0 - pgW / 2, pgY = barY + 36 * u;
+  hospRoundRect(pgX, pgY, pgW, 10 * u, 5 * u);
+  ctx.fillStyle = 'rgba(255,255,255,.16)'; ctx.fill();
+  if (ratio > 0.01){
+    hospRoundRect(pgX, pgY, Math.max(10 * u, pgW * ratio), 10 * u, 5 * u);
+    ctx.fillStyle = '#64dcb2'; ctx.fill();
+  }
+  ctx.fillStyle = '#b8e6f2'; ctx.font = Math.round(11 * u) + 'px system-ui,sans-serif';
+  ctx.fillText('输液治疗后回家睡觉静养，才能彻底痊愈', cx0, barY + 56 * u);
+  ctx.restore();
 }
 
 // 新买家具送达的快递纸箱（复用房间 box/poly 透视画法）
@@ -15911,6 +16500,42 @@ function drawActSceneOverlay(now){
       const ratio = as.phase === 'do' ? Math.min(1, (now - as.t0) / as.dur) : 0;
       const txtNow = as.phase === 'walk' ? (as.walkLabel || (as.label || '进行中')) : ((as.label || '进行中') + ' ' + Math.floor(ratio * 100) + '%');
       drawPillLabel(q[0], q[1] - 8 * u, txtNow, ratio);
+      if (viewFloor === 0 && as.kind === 'med' && as.phase === 'do'){
+        const ratioM = Math.min(1, (now - as.t0) / as.dur);
+        const qc = P(state.cat.x, state.cat.y, 0.86);
+        ctx.save();
+        ctx.translate(qc[0], qc[1]);
+        ctx.scale(u, u);
+        // 温水杯 + 热气 + 液面随喝水下降
+        ctx.fillStyle = 'rgba(255,255,255,.94)';
+        ctx.strokeStyle = '#9ab4c8'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-10, -8, 20, 24, 4); else ctx.rect(-10, -8, 20, 24);
+        ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(11, 4, 5, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+        ctx.fillStyle = '#8fd0e8';
+        ctx.fillRect(-8, 14 - 20 * (1 - ratioM * 0.78), 16, Math.max(2, 20 * (1 - ratioM * 0.78)));
+        ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.4;
+        for (let st2 = 0; st2 < 2; st2++){
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++){
+            const xx = -3 + st2 * 6 + Math.sin(now / 260 + k + st2) * 2, yy = -10 - k * 4 - ((now / 40) % 6);
+            if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+          }
+          ctx.stroke();
+        }
+        // 药片入水/吞咽动画
+        if (ratioM < 0.36){
+          const pr = ratioM / 0.36;
+          ctx.save(); ctx.translate(-12 + pr * 12, -26 + pr * 24); ctx.rotate(0.6);
+          ctx.fillStyle = '#ffd166'; ctx.fillRect(-5, -3, 10, 6);
+          ctx.fillStyle = '#fff6e6'; ctx.fillRect(0, -3, 5, 6);
+          ctx.restore();
+        }
+        ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('💊', -18, -20);
+        ctx.restore();
+      }
       if (viewFloor === 0 && as.pose === 'study' && as.phase === 'do'){
         const qb = P(state.cat.x, state.cat.y, 0.58);
         drawStudyBookScene(qb[0], qb[1] + 6 * u, u, now);
@@ -15922,7 +16547,7 @@ function drawActSceneOverlay(now){
 function doAction(act){
   if (state.phase !== 'play' || state.busy || state.asleep || isBlocked()) return false;
   if (viewFloor !== 0 && act !== 'play' && !(act === 'sleep' && viewFloor === 2)) switchSceneFloor(0, true);
-  if (act === 'work'){ openWork(); return true; }
+  if (act === 'work'){ if (state.illness && illnessInfo().severe){ openSick(); say('重度虚脱不能上班，需要先去医院输液治疗！', 3400); return true; } openWork(); return true; }
   if (act === 'sleep'){ doSleep(); return true; }
   if (state.work){ say(state.work.end <= Date.now() ? '小禾已下班，先领工资。' : '小禾正在上班。'); return false; }
   if (state.ap <= 0){ say('行动点用完了，点「睡觉」到明天。'); return false; }
@@ -16156,18 +16781,37 @@ function runSleepDayBreak(seq, sleepClock){
       if (state.houseLoan <= 0){ state.houseLoan = 0; loanCleared = true; }
     }
     const shortfall = unpaidUpkeep + unpaidBill + loanMissed;
-    let sick = null, recovered = false;
-    if (state.illness){
-      state.illness.days = (state.illness.days || 0) + 1;
-      if (state.illness.kind === 'cold' && state.illness.days >= 2){
-        if (rested && (state.satiety || 0) >= 60 && (state.clean || 0) >= 60 && fatigueNow() > 45){
-          state.illness = null;
-          recovered = true;
-        } else {
-          state.illness.kind = 'fever';
-        }
+    let sick = null, recovered = false, untreatedWorse = false;
+    // 睡前若仍有指标低于 20，低值伤害延续到睡眠中（饿着睡/脏着睡/熬夜伤神）
+    {
+      const ldB = ensureLowDur();
+      for (let lbi = 0; lbi < LOW_STAT_KEYS.length; lbi++){
+        const lbk = LOW_STAT_KEYS[lbi];
+        if (lowStatVal(lbk) < 20) ldB[lbk] = Math.min(600, (Number(ldB[lbk]) || 0) + 150);
       }
-      if (state.illness) sick = state.illness.kind === 'fever' ? { e:20, s:11, m:13 } : { e:11, s:6, m:8 };
+      const allB = LOW_STAT_KEYS.every(function(lk){ return lowStatVal(lk) < 20; });
+      ldB.all = allB ? Math.min(300, (Number(ldB.all) || 0) + 120) : 0;
+    }
+    if (state.illness){
+      const oldKind = state.illness.kind;
+      const careMode = state.illness.care || 'none';
+      state.illness.days = (state.illness.days || 0) + 1;
+      if (careMode === 'med' || careMode === 'hosp'){
+        // 已经花钱吃药或医院输液，再睡一整觉休息 -> 康复
+        state.illness = null;
+        recovered = true;
+        state.lowDur = freshLowDur();
+      } else {
+        // 没花钱治病：只睡觉不会痊愈，反而拖重（感冒转高烧、重症加重）
+        untreatedWorse = true;
+        if (oldKind === 'cold') state.illness.kind = 'fever';
+        else if (oldKind !== 'collapse' && oldKind !== 'fever' && state.illness.days >= 2 && Math.random() < 0.35) state.illness.kind = 'fever';
+        if (state.illness.kind === 'collapse') state.lastIllnessDay = state.day;
+      }
+      if (state.illness){
+        const si = illnessInfo();
+        sick = { e:si.sleepE || 11, s:si.sleepS || 6, m:si.sleepM || 8 };
+      }
     }
     const nightFullRest = nightRest || !!state.illness;
     state.energy = Math.min(100, Math.max(0, state.energy + (nightFullRest ? 58 : 34) + (hi.sleepEnergy || 0) + (vinfo.sleepEnergy || 0) + (state.houseOwned ? HOUSE_FX.sleepEnergy : 0) + (state.worn.sleepCap ? 12 : 0) + (itemEff('softBed') ? 8 : 0) + (itemEff('electricBlanket') ? 6 : 0) + (itemEff('wallClock') ? 3 : 0) + (itemEff('coffeeMaker') ? 6 : 0) + (itemEff('nightstand') ? 3 : 0) + (itemEff('curtain') ? 4 : 0) + (rested ? 8 : 0) + (newWeekend ? 6 : 0) + (earlySleep ? 3 : 0) - (nightShift ? 6 : 0) - (nightStorm ? 2 : 0) - (sick ? sick.e : 0) - (homeFx.energy || 0) - (daytimeNap ? 8 : 0)));
@@ -16206,7 +16850,8 @@ function runSleepDayBreak(seq, sleepClock){
     if (vinfo.wakeXp) addXp(vinfo.wakeXp);
     if (state.houseOwned) addXp(HOUSE_FX.wakeXp + (state.houseLoan <= 0 ? HOUSE_FX.clearWakeXp : 0));
     const up = checkStageUp();
-    const gotSick = !recovered && maybeWakeIllness({ worked: countedWork, fatigue: exhaustedBefore, streak: state.workStreak, nightShift: nightShift, wetHome: homeFx.wetLeak });
+    const gotSick = !recovered && !state.illness && maybeWakeIllness({ worked: countedWork, fatigue: exhaustedBefore, streak: state.workStreak, nightShift: nightShift, wetHome: homeFx.wetLeak });
+    if (!state.illness) checkLowDurRisk();
     const pNotes = progressFeedback(true);
     const noteTxt = pNotes.length ? '；' + pNotes.join('；') : '';
     const wdName = weekdayName();
@@ -16222,7 +16867,7 @@ function runSleepDayBreak(seq, sleepClock){
     if (caredNight && !wxHaz) lifeNote += '，小屋保养得当';
     else if ((state.houseWear || 0) >= 10) lifeNote += '，房子住久有点旧（保养或翻新可养护）';
     if (wxHaz) lifeNote += '，' + wxHaz.note;
-    if (recovered) lifeNote += '，感冒自己好了';
+    if (recovered) lifeNote += '，治病加睡觉休息，病彻底好了';
     if (itemBrokeNames && itemBrokeNames.length) lifeNote += '；' + itemBrokeNames.slice(0, 2).join('、') + (itemBrokeNames.length > 2 ? ('等 ' + itemBrokeNames.length + ' 件') : '') + '用坏了，点房屋耐久修';
     const weekNote = weekSummary
       ? (weekSummary.full
@@ -16243,7 +16888,7 @@ function runSleepDayBreak(seq, sleepClock){
     } else if (sick){
       const ni = illnessInfo();
       if (up >= 0) say(dayHead + financeNote + '；小禾长成「' + STAGES[up].name + '」，' + ni.name + '还没好' + lifeNote + weekNote + noteTxt, msgDur);
-      else say(dayHead + financeNote + '；' + ni.name + '还没好，记得买药' + lifeNote + weekNote + noteTxt, msgDur);
+      else say(dayHead + financeNote + '；' + ni.name + '还没好' + (untreatedWorse ? '（光睡觉不吃药好不了，已加重）' : '') + '，要花钱治病再睡觉' + lifeNote + weekNote + noteTxt, msgDur);
     } else if (up >= 0) say(dayHead + financeNote + '；小禾长成「' + STAGES[up].name + '」' + lifeNote + weekNote + noteTxt, msgDur);
     else say(dayHead + financeNote + lifeNote + weekNote + noteTxt, msgDur);
     celebrate('wake', { up:up, stageName: up >= 0 ? STAGES[up].name : '' });
@@ -16260,7 +16905,8 @@ function runSleepDayBreak(seq, sleepClock){
     if (gotSick || sick){
       setTimeout(function(){
         if (seq !== runSeq) return;
-        if (state.phase === 'play' && !state.busy && !state.asleep && !isBlocked()) openSick();
+        if (recovered || !state.illness) return;
+        maybePopSickForIllness();
       }, 950);
     } else {
       maybeSuddenEvent(0.80);
@@ -16615,16 +17261,13 @@ function illnessInfo(){
   if (!state.illness) return null;
   return ILLNESS_INFO[state.illness.kind] || ILLNESS_INFO.cold;
 }
-function medCostNow(info){
-  if (!info) return 0;
-  return itemEff('firstAid') ? Math.max(1, Math.round(info.cost * 0.7)) : info.cost;
-}
 function renderSickChip(){
   const chip = document.getElementById('sickChip');
   if (!chip) return;
   if (state.phase === 'play' && state.illness){
     const info = illnessInfo();
-    const t = info.emoji + ' ' + info.name + ' · 买药';
+    const care = state.illness.care || 'none';
+    const t = info.emoji + ' ' + info.name + ' · ' + (info.severe && care === 'none' ? '需去医院' : (care !== 'none' ? '待睡觉静养' : '去治病'));
     if (chip.textContent !== t) chip.textContent = t;
     if (!chip.classList.contains('show')) chip.classList.add('show');
   } else if (chip.classList.contains('show')) {
@@ -16867,15 +17510,44 @@ function openSick(){
   if (state.phase !== 'play' || !state.illness || state.busy || state.asleep) return;
   if (isBlocked()) return;
   const info = illnessInfo();
-  const cost = medCostNow(info), poor = state.fish < cost;
+  const care = state.illness.care || 'none';
+  const cost = medCostNow(info), hCost = hospCostNow(info);
+  const cashAll = Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0);
+  const poorMed = cashAll < cost, poorHosp = cashAll < hCost;
   document.getElementById('sickEmoji').textContent = info.emoji;
-  document.getElementById('sickTitle').textContent = '小禾' + info.name + '了';
-  document.getElementById('sickDesc').textContent = info.desc;
-  document.getElementById('sickTip').textContent = info.tip + (state.illness.days > 0 ? ' · 已拖 ' + state.illness.days + ' 天' : '');
+  document.getElementById('sickTitle').textContent = info.severe ? '重度虚脱 · 急需就医' : ('小禾得了' + info.name);
+  document.getElementById('sickDesc').textContent = info.desc + (info.cause ? '（原因：' + info.cause + '）' : '');
+  const careLine = care === 'med' ? '✅ 已吃药 · 现在去睡觉休息就能康复'
+    : (care === 'hosp' ? '✅ 已完成医院治疗 · 回家睡觉静养即可康复'
+    : ('状态：尚未治疗 · 治病后再睡一觉才彻底好'));
+  document.getElementById('sickTip').textContent = careLine + ' ｜ ' + info.tip + (state.illness.days > 0 ? '（已拖 ' + state.illness.days + ' 天）' : '');
   const buy = document.getElementById('buyMed');
-  buy.querySelector('b').textContent = poor ? '钱不足' : '买' + info.med;
-  document.getElementById('medCost').textContent = poor ? ('还差 ' + (cost - state.fish) + ' 💰') : ('花 ' + cost + ' 💰 · 立即康复');
-  buy.disabled = poor;
+  const goH = document.getElementById('goHospital');
+  if (care !== 'none'){
+    goH.classList.remove('urgent');
+    buy.disabled = false;
+    buy.querySelector('b').textContent = '😴 现在去睡觉静养';
+    document.getElementById('medCost').textContent = '已花过医药费，睡一觉就康复';
+    goH.style.display = 'none';
+  } else {
+    goH.style.display = '';
+    if (info.severe){
+      buy.disabled = true;
+      buy.querySelector('b').textContent = '重症普通药无效';
+      document.getElementById('medCost').textContent = '不能硬扛，必须去医院输液治疗';
+      goH.classList.add('urgent');
+      document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 钱不够去医院' : ('🚑 立即去医院输液急救');
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('差 ' + (hCost - cashAll) + '💰 · 先取活期或凑钱') : ('花 ' + hCost + '💰 · 输液治疗+回家睡觉');
+    } else {
+      goH.classList.remove('urgent');
+      buy.querySelector('b').textContent = poorMed ? '钱不足' : ('买' + info.med);
+      document.getElementById('medCost').textContent = poorMed ? ('差 ' + (cost - cashAll) + '💰（现金+活期不够）') : ('花 ' + cost + '💰 · 吃药延时过程后睡觉静养');
+      document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 医院钱不够' : ('🏥 去医院输液治疗');
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('差 ' + (hCost - cashAll) + '💰') : ('花 ' + hCost + '💰 · 医院诊疗过程+回家睡觉');
+    }
+    buy.disabled = poorMed || !!info.severe;
+    goH.disabled = poorHosp;
+  }
   document.getElementById('sickMask').classList.add('show');
   screenFlash('flash-red');
   uiSparkAt(innerWidth / 2, innerHeight * 0.42, 7, ['#ff9ab4','#ffe3a0','#b8dcff'], 64);
@@ -16886,37 +17558,123 @@ function closeSick(){
   document.getElementById('sickMask').classList.remove('show');
   updateUI();
 }
-function buyMedicine(){
-  if (state.phase !== 'play' || state.busy || state.asleep) return false;
+function medCostNow(info){
+  if (!info) return 0;
+  return itemEff('firstAid') ? Math.max(1, Math.round(info.cost * 0.7)) : info.cost;
+}
+function hospCostNow(info){
+  if (!info) return 160;
+  const base = typeof info.hospCost === 'number' ? info.hospCost : 180;
+  return itemEff('firstAid') ? Math.max(1, Math.round(base * 0.85)) : base;
+}
+function isSickActionBlocked(){
+  return !!(state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || document.querySelector('.mask.show:not(#sickMask)'));
+}
+function medCareStart(){
+  if (state.phase !== 'play' || state.busy || state.asleep || isSickActionBlocked()) return false;
   if (!state.illness) return false;
-  const info = illnessInfo(), cost = medCostNow(info);
-  if (state.fish < cost){ say('还差 ' + (cost - state.fish) + ' 💰，无法买药'); return false; }
-  state.fish -= cost;
-  econAdd('spend', cost);
-  const med = info.med;
-  state.illness = null;
-  const buyBtn = document.getElementById('buyMed');
-  if (buyBtn) uiBurstAtEl(buyBtn, 12, ['#8ef0bd','#ffe08a','#d8ffe8'], 54);
-  const br = buyBtn ? buyBtn.getBoundingClientRect() : null;
-  if (br) uiFloatAt(br.left + br.width / 2, br.top - 4, '-' + cost + ' 💰', '#ff9ab4');
-  document.getElementById('sickMask').classList.remove('show');
+  const info = illnessInfo(), care = state.illness.care || 'none';
+  if (care !== 'none'){
+    closeSick();
+    say('药已经吃过了，现在去睡一觉好好休息就能康复', 3200);
+    doSleep();
+    return true;
+  }
+  if (info.severe){ say('重度虚脱普通药没用，快去医院输液治疗！', 3200); return false; }
+  const cost = medCostNow(info);
+  if (Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0) < cost){
+    say('钱不够买药（现金+活期还差 ' + (cost - (Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0))) + '💰）'); return false;
+  }
+  const spot = findStandNear(EAT_SPOT[0], EAT_SPOT[1]);
+  closeSick();
+  startActSession({
+    kind:'med', pose:'idle', label:'吃药中', walkLabel:'去倒水拿药', dur:5200, target:spot, spot:spot,
+    data:{ cost:cost, medName:info.med }
+  });
+  say('小禾走到桌边倒了一杯温水，准备吃' + info.med + '…', 3600);
+  return true;
+}
+function buyMedicine(){ return medCareStart(); }
+function hospitalCareStart(){
+  if (state.phase !== 'play' || state.busy || state.asleep || isSickActionBlocked()) return false;
+  if (!state.illness) return false;
+  if (state.work){
+    say(Date.now() >= state.work.end ? '小禾已下班，先领工资再去医院。' : '小禾还在上班，先下班或提前下班再去医院。', 3200);
+    return false;
+  }
+  const info = illnessInfo(), cost = hospCostNow(info);
+  const cashAll = Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0);
+  if (cashAll < cost){ say('去医院的费用不够（还差 ' + (cost - cashAll) + '💰），先想想办法凑钱吧'); return false; }
+  const doorTarget = findStandNear(7.6, 1.8);
+  closeSick();
+  startActSession({
+    kind:'hospital', pose:'idle', label:'医院治疗', walkLabel:'出门去医院', dur:9000, target:doorTarget, spot:doorTarget,
+    data:{ cost:cost, illKind:state.illness.kind }
+  });
+  say('小禾拿上证件出了门，打车前往社区医院…', 3600);
+  Music.sfx('work');
+  return true;
+}
+function applyMedCareResult(d){
+  const cost = d.cost || 0;
+  if (!state.illness){ updateUI(); save(); return; }
+  const paid = spendMoney(cost);
+  if (paid < cost){
+    say('钱不够支付药费，药没买成', 3000);
+    updateUI(); save();
+    return;
+  }
+  econAdd('spend', paid);
+  state.illness.care = 'med';
+  state.energy = Math.min(100, state.energy + 6);
+  state.mood = Math.min(100, state.mood + 5);
   const q = P(state.cat.x, state.cat.y, 1.15);
   burst(q[0], q[1], 18, 190);
   wfxAction('heal');
   screenFlash('flash-green');
-  uiRibbon('💊 康复了');
-  say('💊 已买' + med + ' · 钱 -' + cost, 2800);
+  uiRibbon('💊 药已服下 · 睡一觉康复');
+  uiFloatAt(innerWidth / 2, innerHeight * 0.34, '-' + paid + ' 💰 药费', '#ffe08a');
+  say('💊 吃下了' + (d.medName || '药') + '（-' + paid + '💰），现在去点「睡觉」好好休息，醒来就康复！', 4800);
   Music.sfx('reward');
   progressFeedback(); updateUI(); save();
-  return true;
+}
+function applyHospitalCareResult(d){
+  const cost = d.cost || 0;
+  const paid = spendMoney(cost);
+  if (paid < cost){
+    say('费用结算异常，医院治疗未完成', 3000);
+    updateUI(); save();
+    return;
+  }
+  econAdd('spend', paid);
+  if (state.illness){
+    state.illness.care = 'hosp';
+    state.illness.days = Math.max(0, state.illness.days - 1);
+  }
+  // 输液补水急救后身体指标立刻有所回升，但仍需回家睡觉彻底恢复
+  state.energy = Math.min(100, state.energy + 20);
+  restoreFatigue(28);
+  state.satiety = Math.min(100, state.satiety + 14);
+  state.mood = Math.min(100, state.mood + 12);
+  state.clean = Math.min(100, state.clean + 8);
+  if (viewFloor !== 0) switchSceneFloor(0, true);
+  const q = P(state.cat.x, state.cat.y, 1.2);
+  burst(q[0], q[1], 22, 200);
+  wfxAction('heal');
+  screenFlash('flash-green');
+  uiRibbon('🏥 医院治疗完成 · 回家睡觉静养');
+  uiFloatAt(innerWidth / 2, innerHeight * 0.34, '-' + paid + ' 💰 医疗费', '#ffe08a');
+  say('🏥 输液和诊疗做完了（-' + paid + '💰），身体缓过来了！回家点「睡觉」好好休息一晚就能彻底康复。', 5000);
+  Music.sfx('reward');
+  progressFeedback(); updateUI(); save();
 }
 document.getElementById('buyMed').addEventListener('click', buyMedicine);
+document.getElementById('goHospital').addEventListener('click', hospitalCareStart);
 document.getElementById('skipMed').addEventListener('click', function(){
   closeSick();
-  if (state.illness) say('点左上角「' + illnessInfo().emoji + ' ' + illnessInfo().name + ' · 买药」可随时买药', 3000);
+  if (state.illness) say('治病要点左上角「' + illnessInfo().emoji + ' ' + illnessInfo().name + '」买药或去医院，再配合睡觉', 3600);
   save();
 });
-document.getElementById('sickChip').addEventListener('click', openSick);
 
 // ---------- 长期生活记录 ----------
 const journalMask = document.getElementById('journalMask');
@@ -17461,7 +18219,7 @@ function renderWorkStatus(){
     let hHtml = '';
     if (working) hHtml = ready ? '点开领取' : '关游戏也计时';
     else if (ls.key === 'weekend') hHtml = '周末休息';
-    else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = '🤒 ' + ii.name + '<br>效率 ' + Math.round(workSickMul() * 100) + '%'; }
+    else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = ii.emoji + ' ' + ii.name + '<br>' + (ii.severe ? '点这去医院治疗' : (state.illness && state.illness.care !== 'none' ? '已治疗·需睡觉' : '效率 ' + Math.round(workSickMul() * 100) + '%')); }
     else if (ls.key === 'tired') hHtml = '疲劳 ' + fatigueNow();
     else if (ls.key === 'done') hHtml = '明天再来';
     else if (ls.key === 'off') hHtml = openNow ? '可再接一班' : '今天先休息';
@@ -18035,6 +18793,8 @@ document.addEventListener('visibilitychange', function(){ if (!document.hidden) 
 let clockIdleCarry = 0;
 setInterval(function(){
   if (state.phase === 'play' && !ambientEventTimer) scheduleAmbientEventRoll();
+  if (state.phase === 'play' && !state.asleep && !document.hidden) accumLowMinutes(0.5);
+  if (pendingIllPop && state.illness && state.phase === 'play' && !state.busy && !state.asleep && !isBlocked()) maybePopSickForIllness();
   renderWorkStatus(); notifyWorkReady(); checkRaidWatch(); checkVisitorWatch(); if (state.work && workMask.classList.contains('show')) renderWorkTick();
   if (clockCanIdleAdvance()){
     clockIdleCarry += (state.ap <= 0 ? 6 : 0.5);
@@ -19137,6 +19897,7 @@ function frame(now, skipSchedule){
   drawSceneSnapshotFade(now);
   if (viewFloor === 0) setFO(cx, cy);
   ctx.restore();
+  drawHospitalSceneOverlay(now);
   if (_crispCleanFrame) _crispCleanFrame();
   _skyInFrame = false;
   if (!skipSchedule) requestAnimationFrame(frame);
