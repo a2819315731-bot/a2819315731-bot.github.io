@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231q';
+  var BUILD = '20261231r';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -11098,15 +11098,16 @@ function clockCanIdleAdvance(){
   if (document.querySelector('.mask.show')) return false;
   return currentClockMinutes() < 23 * 60;
 }
-function waitForJobShift(id){
-  if (state.phase !== 'play' || state.busy || state.asleep || state.work || isWeekend()) return false;
+function waitForJobShift(id, autoStart){
   const j = JOB_DEFS.find(function(x){return x.id===id;});
+  if (state.phase !== 'play' || state.busy || state.asleep || state.work || (isWeekend() && !(j && j.parttime))) return false;
   if (!j || !jobUnlocked(j).ok) return false;
   const tw = jobTimeStatus(j);
   if (tw.state !== 'early') return false;
   advanceClockTo(tw.start);
   clockIdleCarry = 0;
-  say('小禾在家收拾歇了会儿，时钟到 ' + fmtClock(tw.start) + '，现在可以去上' + j.shift + '了。', 3200);
+  if (autoStart && startWork(id)) return true;
+  say('时钟到 ' + fmtClock(tw.start) + '，现在可以去上班了。', 2800);
   uiSparkAt(innerWidth / 2, innerHeight * 0.42, 6, ['#ffe08a','#fff3cf'], 30);
   updateUI(); renderWork(); save();
   return true;
@@ -18705,10 +18706,10 @@ function renderWork(animateList){
       else if (hungry) bt = '太饿了，先吃饭';
       else if (exhausted) bt = '精力不足，先休息或明天再来';
       else if (sickNow) bt = '带病上班：效率 ' + sickPct + '%，工资和职业经验打折';
-      const canWait = !j.parttime && tw.state === 'early' && !locked && !state.work && !tooTired && !full;
+      const canWait = tw.state === 'early' && !locked && !state.work && !tooTired && !full;
       const b=document.createElement('button'); b.textContent=label; b.disabled=canWait ? false : (locked||timeBlocked||exhausted||full||hungry||!!state.work||tooTired);
-      b.title=bt;
-      b.addEventListener('click',function(){ const r = canWait ? waitForJobShift(j.id) : startWork(j.id); if (r === false) buttonFeedback(b, 'bad'); }); row.appendChild(b); list.appendChild(row);
+      b.title=canWait && j.parttime ? ('跳到 ' + fmtClock(tw.start) + ' 直接上岗兼职') : bt;
+      b.addEventListener('click',function(){ const r = canWait ? waitForJobShift(j.id, !!j.parttime) : startWork(j.id); if (r === false) buttonFeedback(b, 'bad'); }); row.appendChild(b); list.appendChild(row);
     };
     const byPayAsc = function(a, b){ return (a.fish - b.fish) || (a.minutes - b.minutes); };
     if (weekend){
