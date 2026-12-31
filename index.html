@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270101e';
+  var BUILD = '20270101f';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -19882,6 +19882,9 @@ function openGuardRaid(){
   const w = state.work, r = w && w.raid;
   if (!w || !r || r.resolved || Guard.open) return false;
   if (workNowMin() >= w.end){ resolveRaid('offline'); return false; }
+  if (workMask && workMask.classList.contains('show') && !document.querySelector('.mask.show:not(#workMask)')){
+    workMask.classList.remove('show');
+  }
   if (state.phase !== 'play' || state.busy || state.asleep || document.hidden || isBlocked() || document.querySelector('.mask.show')) return false;
   const now = Date.now();
   Guard.open = true;
@@ -19998,7 +20001,6 @@ function checkRaidWatch(){
   if (now >= w.end){ resolveRaid('offline'); return; }
   if (now < r.at || Guard.open) return;
   if (state.busy || state.asleep || document.hidden) return;
-  if (document.querySelector('.mask.show')) return;
   openGuardRaid();
 }
 document.getElementById('visitA').addEventListener('click', function(){ chooseVisit(0); });
@@ -20028,7 +20030,7 @@ setInterval(function(){
       }
     }
   } else { clockIdleCarry = 0; }
-  if (state.phase === 'play' && state.work && !state.asleep && !document.hidden && workNowMin() < workEndMin()){
+  if (state.phase === 'play' && state.work && !state.busy && !Guard.open && !state.asleep && !document.hidden && workNowMin() < workEndMin()){
     const bW = workNowMin();
     const tW = Math.min(workEndMin(), bW + 6);
     if (advanceClockTo(tW) !== bW){
