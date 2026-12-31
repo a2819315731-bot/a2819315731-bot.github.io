@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231o';
+  var BUILD = '20261231p';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2599,7 +2599,6 @@ input, textarea{
             <p id="weekendTip"></p>
             <div class="wkTips" id="weekendTips"></div>
           </div>
-          <div id="weekendGigBox"></div>
           <div id="jobList"></div>
         </div>
         <div class="workFoot" style="text-align:center"><button id="workClose" type="button">关闭</button></div>
@@ -18498,7 +18497,7 @@ function renderWorkStatus(){
   if (hint){
     let hHtml = '';
     if (working) hHtml = ready ? '点开领取' : '关游戏也计时';
-    else if (ls.key === 'weekend') hHtml = weekendGigOpenNow() ? '兼职外快可赚<br>也可纯休息' : '周末休息';
+    else if (ls.key === 'weekend') hHtml = weekendGigOpenNow() ? '可接兼职<br>也可休息' : '周末休息';
     else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = ii.emoji + ' ' + ii.name + '<br>' + (ii.severe ? '点这去医院治疗' : (state.illness && state.illness.care !== 'none' ? '已治疗·需睡觉' : '效率 ' + Math.round(workSickMul() * 100) + '%')); }
     else if (ls.key === 'tired') hHtml = '疲劳 ' + fatigueNow();
     else if (ls.key === 'done') hHtml = '明天再来';
@@ -18523,52 +18522,6 @@ let _jobListKey = '';
 function weekendGigOpenNow(){
   const j = JOB_DEFS.find(function(x){ return x.id === 'weekendGig'; });
   return !!(j && isWeekend() && jobTimeStatus(j).state === 'ok');
-}
-function renderWeekendGigCard(box, ctx){
-  const j = JOB_DEFS.find(function(x){ return x.id === 'weekendGig'; });
-  if (!box || !j) return;
-  const ci = careerInfo();
-  const cost = jobEnergyCostNow(j, ctx.badCommute);
-  const fatCost = workFatigueCost(j) + commuteExtraFat(ctx.badCommute) + ctx.sickFat;
-  const full = state.workCount >= workLimit(), tooTired = ctx.fat <= FATIGUE_MIN_OK, hungry = (state.satiety || 0) < 20, exhausted = state.energy < cost;
-  const tw = jobTimeStatus(j), timeBlocked = tw.state !== 'ok';
-  let label;
-  if (state.work) label = state.work.id === j.id ? '兼职中' : '上班中';
-  else if (tooTired) label = '先休息';
-  else if (full) label = '本日名额已满';
-  else if (tw.state === 'early') label = fmtClock(tw.start) + ' 开始';
-  else if (tw.state === 'late') label = '今日已收工';
-  else if (hungry) label = '先吃饭';
-  else if (exhausted) label = '精力不足';
-  else if (ctx.sickNow) label = '带病兼职';
-  else label = '去做兼职';
-  const disabled = !!(state.work || tooTired || full || timeBlocked || hungry || exhausted);
-  const estPay = Math.round(j.fish * levelPayMul() * (1 + certLv('office') * 0.04 + eduPayBonus() + carPayBonus()) * (1 + ci.bonus) * (1 + (state.talents.work || 0) * 0.10 + (state.worn.backpack ? 0.08 : 0)) * ensureEcon().prod * ctx.sickMul);
-  const estXp = Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
-  const careerGain = Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * ctx.sickMul));
-  const sig = [label, disabled, cost, fatCost, estPay, estXp, careerGain, ctx.sickPct].join('|');
-  if (box.dataset.gigSig === sig && box.childElementCount) return;
-  box.dataset.gigSig = sig;
-  box.innerHTML = '';
-  const g = document.createElement('div'); g.className = 'jobGroupTitle'; g.textContent = '🧺 周末兼职 · 自愿报名（周六 · 周日）';
-  box.appendChild(g);
-  const row = document.createElement('div'); row.className = 'jobRow';
-  const rowTips = ['🕐 兼职 ' + jobShiftRange(j), '职业 +' + careerGain, '疲劳 -' + fatCost, '饱食 -' + j.hunger, '计当日班次名额'];
-  if (ctx.badCommute) rowTips.push('通勤消耗更大');
-  if (ctx.sickNow) rowTips.push('带病效率 ' + ctx.sickPct + '%');
-  row.title = rowTips.join(' · ');
-  row.innerHTML =
-    '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+j.minutes+' 分钟<span class="shiftTag">兼职 · 周末可上 '+jobShiftShort(j)+'</span></span></div></div>' +
-    '<div class="jobDesc"><em>精力 -'+cost+' · 约 '+estPay+' 💰<br>疲劳-'+fatCost+' · 阅历+'+estXp+' · 职业+'+careerGain+'</em>' +
-    '<em class="jobLock">仅周六·周日可报名 · 到点领薪</em>' +
-    (ctx.sickNow ? '<em class="jobLock">🤒 带病兼职 · 效率 '+ctx.sickPct+'%</em>' : '') + '</div>';
-  const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.disabled = disabled;
-  b.title = disabled
-    ? (state.work ? '手头这班干完再去' : (tw.state !== 'ok' ? ('兼职时段：' + jobShiftRange(j)) : '当前状态暂不适合兼职，先调整一下'))
-    : ('报名兼职：耗时 ' + j.minutes + ' 分钟，下班领薪（关游戏也计时）');
-  b.addEventListener('click', function(){ const r = startWork(j.id); if (r === false) buttonFeedback(b, 'bad'); });
-  row.appendChild(b);
-  box.appendChild(row);
 }
 function renderWork(animateList){
   if (state.workDay !== state.day){ state.workDay = state.day; state.workCount = 0; }
@@ -18682,7 +18635,7 @@ function renderWork(animateList){
     document.getElementById('weekendTitle').textContent = weekdayName() + ' · 休息日';
     document.getElementById('weekendTip').textContent = state.work
       ? '先领上一班工资。'
-      : (fat <= FATIGUE_MIN_OK ? '有点累了，先补觉恢复体力；兼职量力而行。' : '今天正式工休息。想赚外快可报名下方的「市集摆摊兼职」，想休息也能自由吃饭、休闲、补觉。');
+      : (fat <= FATIGUE_MIN_OK ? '累了先补觉。' : '今天休息，可接下方兼职。');
     const wsk = ensureWeekStats();
     document.getElementById('weekendTips').innerHTML = wsk.workDays >= 5
       ? '<span>全勤已达 5/5 · 奖 +' + WEEK_FULL_BONUS + ' 💰</span>'
@@ -18692,8 +18645,7 @@ function renderWork(animateList){
   const list = document.getElementById('jobList');
   const timeSig = JOB_DEFS.map(function(j){ return jobTimeStatus(j).state; }).join(',');
   const jKey = [weekend ? 1 : 0, state.day, state.level, ci.tier, ci.salaryStep, state.work ? state.work.id : '', state.workCount, Math.round(state.energy), fat, state.satiety < 20 ? 1 : 0, state.illness ? state.illness.kind : '', badCommute ? commuteTag : '', state.talents.work || 0, itemEff('backpack') ? 1 : 0, state.worn.glasses ? 1 : 0, certLv('office'), eduPayBonus(), carPayBonus(), carLvNow(), state.workStreak || 0, ensureEcon().prod, timeSig, brokenDurKey()].join('|');
-  const gigBox = document.getElementById('weekendGigBox');
-  if (jKey === _jobListKey && (weekend ? (gigBox && gigBox.childElementCount > 0) : list.childElementCount)){
+  if (jKey === _jobListKey && list.childElementCount){
     renderWorkStatus();
     return;
   }
@@ -18701,17 +18653,8 @@ function renderWork(animateList){
   const wCard = document.getElementById('workScrollBody');
   const keepScroll = wCard ? wCard.scrollTop : 0;
   list.innerHTML='';
-  list.classList.toggle('weekendHide', weekend);
-  if (weekend){
-    if (gigBox){
-      if (gigBox.style.display !== 'block') gigBox.style.display = 'block';
-      renderWeekendGigCard(gigBox, { badCommute:badCommute, sickNow:sickNow, sickMul:sickMul, sickPct:sickPct, sickFat:sickFat, fat:fat });
-    }
-  } else if (gigBox){
-    if (gigBox.style.display !== 'none') gigBox.style.display = 'none';
-    if (gigBox.childElementCount){ gigBox.innerHTML = ''; delete gigBox.dataset.gigSig; }
-  }
-  if (!weekend){
+  list.classList.remove('weekendHide');
+  {
     const addJobRow = function(j){
       const cost = jobEnergyCostNow(j, badCommute);
       const fatCost = workFatigueCost(j) + commuteExtraFat(badCommute) + sickFat;
@@ -18734,8 +18677,8 @@ function renderWork(animateList){
       else if (tw.state === 'late') label = '已收工';
       else if (hungry) label = '先吃饭';
       else if (exhausted) label = '精力不足';
-      else if (sickNow) label = '带病上班';
-      else label = '去上班';
+      else if (sickNow) label = j.parttime ? '带病兼职' : '带病上班';
+      else label = j.parttime ? '去兼职' : '去上班';
       const estPay = Math.round(j.fish * levelPayMul() * (1 + certLv('office') * 0.04 + eduPayBonus() + carPayBonus()) * (1 + ci.bonus) * (1 + (state.talents.work || 0) * 0.10 + (state.worn.backpack ? 0.08 : 0)) * ensureEcon().prod * sickMul);
       const estXp = Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
       const careerGain = Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * sickMul));
@@ -18762,16 +18705,21 @@ function renderWork(animateList){
       else if (hungry) bt = '太饿了，先吃饭';
       else if (exhausted) bt = '精力不足，先休息或明天再来';
       else if (sickNow) bt = '带病上班：效率 ' + sickPct + '%，工资和职业经验打折';
-      const canWait = tw.state === 'early' && !locked && !state.work && !tooTired && !full;
+      const canWait = !j.parttime && tw.state === 'early' && !locked && !state.work && !tooTired && !full;
       const b=document.createElement('button'); b.textContent=label; b.disabled=canWait ? false : (locked||timeBlocked||exhausted||full||hungry||!!state.work||tooTired);
       b.title=bt;
       b.addEventListener('click',function(){ const r = canWait ? waitForJobShift(j.id) : startWork(j.id); if (r === false) buttonFeedback(b, 'bad'); }); row.appendChild(b); list.appendChild(row);
     };
     const byPayAsc = function(a, b){ return (a.fish - b.fish) || (a.minutes - b.minutes); };
-    const g1=document.createElement('div'); g1.className='jobGroupTitle'; g1.textContent='🌤 短班 · 工资从低到高'; list.appendChild(g1);
-    JOB_DEFS.filter(function(j){ return j.group === 'short'; }).sort(byPayAsc).forEach(addJobRow);
-    const g2=document.createElement('div'); g2.className='jobGroupTitle'; g2.textContent='🌙 长班 · 工资从低到高'; list.appendChild(g2);
-    JOB_DEFS.filter(function(j){ return j.group === 'long'; }).sort(byPayAsc).forEach(addJobRow);
+    if (weekend){
+      const gG=document.createElement('div'); gG.className='jobGroupTitle'; gG.textContent='🧺 周末兼职'; list.appendChild(gG);
+      const jG=JOB_DEFS.find(function(x){ return x.id === 'weekendGig'; }); if (jG) addJobRow(jG);
+    } else {
+      const g1=document.createElement('div'); g1.className='jobGroupTitle'; g1.textContent='🌤 短班 · 工资从低到高'; list.appendChild(g1);
+      JOB_DEFS.filter(function(j){ return j.group === 'short'; }).sort(byPayAsc).forEach(addJobRow);
+      const g2=document.createElement('div'); g2.className='jobGroupTitle'; g2.textContent='🌙 长班 · 工资从低到高'; list.appendChild(g2);
+      JOB_DEFS.filter(function(j){ return j.group === 'long'; }).sort(byPayAsc).forEach(addJobRow);
+    }
 
   }
   if (wCard && !animateList) wCard.scrollTop = keepScroll;
