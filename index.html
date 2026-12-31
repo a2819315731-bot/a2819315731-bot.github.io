@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270101c';
+  var BUILD = '20270101d';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2257,12 +2257,12 @@
 
 #homeBuildBar, #homeBuildBar * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 #homeBuildBar{position:fixed; top:108px; left:50%; transform:translateX(-50%); z-index:35; display:none; align-items:center; gap:10px;
-  width:min(288px, calc(100vw - 24px)); padding:7px 9px 7px 12px; border-radius:14px;
+  width:min(248px, calc(100vw - 24px)); padding:8px 14px; border-radius:14px;
   background:linear-gradient(165deg, rgba(74,50,36,.94), rgba(46,31,26,.96));
   border:1px solid rgba(255,208,142,.38); box-shadow:0 6px 20px rgba(0,0,0,.32); color:#ffe8c8;
   backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);}
 #homeBuildBar .hbbInfo{flex:1; min-width:0;}
-#homeBuildBar .hbbTxt{font-size:10.5px; font-weight:700; line-height:1.35; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#homeBuildBar .hbbTxt{font-size:10.5px; font-weight:700; line-height:1.35; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 #homeBuildBar .hbbBarWrap{height:4px; margin-top:5px; border-radius:99px; background:rgba(255,255,255,.14); overflow:hidden;}
 #homeBuildBar #hbbFill{display:block; width:0%; height:100%; border-radius:99px; background:linear-gradient(90deg,#ffd47a,#ff9d66);}
 
@@ -5069,33 +5069,16 @@ function drawCrystalLampV2(x, y){
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; glow(q[0], q[1] + 4, 32, '255,216,140', 0.34); ctx.restore();
 }
 
-// ---------- 小屋扩建：30分钟游戏内耗时 + 分阶段装修施工动画 + 跳过 ----------
-let _homeBuildBarEl = null, _homeBuildSkipBound = false;
+// ---------- 小屋扩建：30分钟游戏内耗时 + 分阶段装修施工动画 ----------
+let _homeBuildBarEl = null;
 function ensureHomeBuildBar(){
   if (_homeBuildBarEl && document.body.contains(_homeBuildBarEl)) return _homeBuildBarEl;
   const el = document.createElement('div');
   el.id = 'homeBuildBar';
-  el.innerHTML = '<div class="hbbInfo"><div class="hbbTxt">扩建装修中</div><div class="hbbBarWrap"><i id="hbbFill"></i></div></div><button type="button" class="hbbSkip" id="hbbSkipBtn">跳过 »</button>';
+  el.innerHTML = '<div class="hbbInfo"><div class="hbbTxt">扩建装修中</div><div class="hbbBarWrap"><i id="hbbFill"></i></div></div>';
   el.style.display = 'none';
   document.body.appendChild(el);
   _homeBuildBarEl = el;
-  if (!_homeBuildSkipBound){
-    _homeBuildSkipBound = true;
-    el.querySelector('#hbbSkipBtn').addEventListener('click', function(e){
-      e.stopPropagation(); e.preventDefault();
-      const as = state.actSession;
-      if (!as || (as.kind !== 'homeUp' && as.kind !== 'villaUp')) return;
-      const now = performance.now();
-      if (as.phase === 'walk'){
-        state.cat.x = as.target[0]; state.cat.y = as.target[1];
-        state.cat.moving = false; state.cat.tx = as.target[0]; state.cat.ty = as.target[1];
-        _catNav = null; as.phase = 'do';
-      }
-      as.t0 = now - as.dur - 20;
-      el.style.display = 'none';
-      if (typeof buttonFeedback === 'function') buttonFeedback(el.querySelector('#hbbSkipBtn'), 'ok');
-    });
-  }
   return el;
 }
 function homeBuildStageText(r){
