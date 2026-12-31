@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231v';
+  var BUILD = '20261231w';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -11746,42 +11746,42 @@ const ILLNESS_INFO = {
     workMul:0.65, workDurMul:1.20, fatCost:2, sleepE:11, sleepS:6, sleepM:8,
     cause:'气温变化或抵抗力下降',
     desc:'小禾感冒了，一直打喷嚏、流清鼻涕。',
-    tip:'吃药或就医后睡觉才好 · 硬扛易发烧' },
+    tip:'吃药需睡觉 · 医院当场治好' },
   fever: { name:'发烧', emoji:'🤒', med:'退烧药', cost:100, hospCost:220,
     workMul:0.50, workDurMul:1.35, fatCost:4, sleepE:20, sleepS:11, sleepM:13,
     cause:'感冒拖延或疲劳过度',
     desc:'小禾发烧了，额头滚烫、浑身乏力。',
-    tip:'退烧药加睡觉能好 · 输液更快' },
+    tip:'吃药需睡觉 · 医院退烧当场好' },
   gastro: { name:'急性肠胃炎', emoji:'🤢', med:'肠胃药', cost:90, hospCost:180,
     workMul:0.60, workDurMul:1.30, fatCost:3, sleepE:12, sleepS:10, sleepM:12,
     cause:'饱食长期低于 20，挨饿伤了胃',
     desc:'小禾胃里绞痛、上吐下泻，脸色很差。',
-    tip:'先吃药或就医 · 按时吃饭睡觉' },
+    tip:'吃药需睡觉 · 医院当场治好' },
   skin: { name:'皮肤感染', emoji:'🧴', med:'抗菌药膏', cost:80, hospCost:160,
     workMul:0.80, workDurMul:1.10, fatCost:2, sleepE:9, sleepS:6, sleepM:10,
     cause:'清洁长期低于 20，细菌滋生',
     desc:'小禾皮肤红肿发痒，总是忍不住想抓。',
-    tip:'注意清洁 · 涂药或就医后睡觉' },
+    tip:'涂药需睡觉 · 医院当场治好' },
   blues: { name:'焦虑抑郁', emoji:'😞', med:'解郁安神药', cost:120, hospCost:240,
     workMul:0.70, workDurMul:1.20, fatCost:3, sleepE:14, sleepS:8, sleepM:18,
     cause:'心情长期低于 20，压抑太久',
     desc:'小禾情绪低落到极点，提不起劲也睡不好。',
-    tip:'药物或疏导加睡眠 · 别硬撑' },
+    tip:'吃药需睡觉 · 医院疏导当场好' },
   neura: { name:'神经衰弱', emoji:'😵', med:'安神补脑液', cost:100, hospCost:200,
     workMul:0.60, workDurMul:1.25, fatCost:3, sleepE:14, sleepS:8, sleepM:14,
     cause:'精力长期低于 20，睡眠不足',
     desc:'小禾头晕耳鸣、注意力涣散、晚上失眠。',
-    tip:'服药配合睡眠才能缓过来' },
+    tip:'吃药需睡觉 · 医院当场恢复' },
   overwork: { name:'过劳综合征', emoji:'🥴', med:'抗疲劳营养剂', cost:110, hospCost:220,
     workMul:0.55, workDurMul:1.30, fatCost:5, sleepE:16, sleepS:9, sleepM:12,
     cause:'疲劳余量长期低于 20，身体透支',
     desc:'小禾身体严重透支，肌肉酸痛、眼前发黑。',
-    tip:'先治疗再睡觉 · 别硬撑上班' },
+    tip:'吃药需睡觉 · 医院当场恢复' },
   collapse: { name:'重度虚脱', emoji:'🚑', med:'普通药剂', cost:460, hospCost:420, severe:true,
     workMul:0, workDurMul:1.50, fatCost:10, sleepE:28, sleepS:20, sleepM:25,
     cause:'五项身体指标全部长期低于 20',
     desc:'小禾多项身体指标长期极低，已严重脱水虚脱、站立不稳，普通药救不了！',
-    tip:'必须立即去医院输液急救' }
+    tip:'必须去医院急救 · 当场治好' }
 };
 const LOW_STAT_KEYS = ['satiety', 'clean', 'mood', 'energy', 'fatigue'];
 const LOW_STAT_TO_ILL = { satiety:'gastro', clean:'skin', mood:'blues', energy:'neura', fatigue:'overwork' };
@@ -16313,7 +16313,7 @@ function drawHospitalSceneOverlay(now){
     ctx.fillStyle = '#64dcb2'; ctx.fill();
   }
   ctx.fillStyle = '#b8e6f2'; ctx.font = Math.round(11 * u) + 'px system-ui,sans-serif';
-  ctx.fillText('输液治疗后回家睡觉静养，才能彻底痊愈', cx0, barY + 56 * u);
+  ctx.fillText('治疗完成当场康复 · 无需回家睡觉', cx0, barY + 56 * u);
   ctx.restore();
 }
 
@@ -17688,9 +17688,7 @@ function openSick(){
   document.getElementById('sickEmoji').textContent = info.emoji;
   document.getElementById('sickTitle').textContent = info.severe ? '重度虚脱 · 急需就医' : ('小禾得了' + info.name);
   document.getElementById('sickDesc').textContent = info.desc + (info.cause ? '（原因：' + info.cause + '）' : '');
-  const careLine = care === 'med' ? '✅ 已吃药 · 现在去睡觉休息就能康复'
-    : (care === 'hosp' ? '✅ 已完成医院治疗 · 回家睡觉静养即可康复'
-    : ('状态：尚未治疗 · 治病后再睡一觉才彻底好'));
+  const careLine = care === 'med' ? '✅ 已吃药 · 睡一觉就能康复' : '✅ 已治疗 · 睡一觉收尾即可';
   document.getElementById('sickTip').textContent = (care !== 'none' ? careLine : info.tip) + (state.illness.days > 0 ? '（已拖 ' + state.illness.days + ' 天）' : '');
   const buy = document.getElementById('buyMed');
   const goH = document.getElementById('goHospital');
@@ -17708,13 +17706,13 @@ function openSick(){
       document.getElementById('medCost').textContent = '不能硬扛，必须去医院输液治疗';
       goH.classList.add('urgent');
       document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 欠款已满不能去' : '🚑 立即去医院输液急救';
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限，先赚钱还债') : (shortHosp ? ('花 ' + hCost + '💰（钱不够可欠费，先救命）') : ('花 ' + hCost + '💰 · 输液治疗+回家睡觉'));
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限') : (shortHosp ? ('花 ' + hCost + '💰 · 可欠费当场好') : ('花 ' + hCost + '💰 · 当场康复'));
     } else {
       goH.classList.remove('urgent');
       buy.querySelector('b').textContent = poorMed ? '欠款额度已满' : ('买' + info.med);
       document.getElementById('medCost').textContent = poorMed ? ('欠款已达 ' + MAX_DEBT + '💰 上限，先赚钱还债') : (shortMed ? ('花 ' + cost + '💰（钱不够可欠费买药）') : ('花 ' + cost + '💰 · 吃药后睡觉康复'));
       document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 欠款已满不能去' : '🏥 去医院输液治疗';
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限') : (shortHosp ? ('花 ' + hCost + '💰（钱不够可欠费治疗）') : ('花 ' + hCost + '💰 · 治疗后回家睡觉'));
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限') : (shortHosp ? ('花 ' + hCost + '💰 · 可欠费当场好') : ('花 ' + hCost + '💰 · 直接康复'));
     }
     buy.disabled = poorMed || !!info.severe;
     goH.disabled = poorHosp;
@@ -17742,7 +17740,7 @@ function openSick(){
     }
     if (!poorHosp){
       document.getElementById('goHospital').querySelector('b').textContent = info.severe ? '🚑 请假去医院急救' : '🏥 请假去医院治疗';
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已满 ' + MAX_DEBT + '💰') : (workEnded ? ('花 ' + hCost + '💰 · 先领薪下班') : ('花 ' + hCost + '💰 · 请假无工资'));
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已满 ' + MAX_DEBT + '💰') : (workEnded ? ('花 ' + hCost + '💰 · 领薪后直接好') : ('花 ' + hCost + '💰 · 当场好·无班薪'));
     }
     if (skM){ skM.querySelector('b').textContent = '暂不治疗 · 继续上班'; skM.querySelector('i').textContent = '先观察 · 不治易加重'; }
   } else if (skM){
@@ -17874,24 +17872,22 @@ function applyHospitalCareResult(d){
     return;
   }
   econAdd('spend', paid);
-  if (state.illness){
-    state.illness.care = 'hosp';
-    state.illness.days = Math.max(0, state.illness.days - 1);
-  }
-  // 输液补水急救后身体指标立刻有所回升，但仍需回家睡觉彻底恢复
-  state.energy = Math.min(statMax(), state.energy + 20);
-  restoreFatigue(28);
+  // 医院治疗费用更高，诊疗结束当场康复，无需再回家睡觉
+  state.illness = null;
+  state.lowDur = freshLowDur();
+  state.energy = Math.min(statMax(), state.energy + 35);
+  restoreFatigue(40);
   state.satiety = Math.min(statMax(), state.satiety + 14);
-  state.mood = Math.min(statMax(), state.mood + 12);
-  state.clean = Math.min(statMax(), state.clean + 8);
+  state.mood = Math.min(statMax(), state.mood + 15);
+  state.clean = Math.min(statMax(), state.clean + 10);
   if (viewFloor !== 0) switchSceneFloor(0, true);
   const q = P(state.cat.x, state.cat.y, 1.2);
-  burst(q[0], q[1], 22, 200);
+  burst(q[0], q[1], 26, 210);
   wfxAction('heal');
   screenFlash('flash-green');
-  uiRibbon('🏥 医院治疗完成 · 回家睡觉静养');
+  uiRibbon('🏥 治疗完成 · 当场康复');
   uiFloatAt(innerWidth / 2, innerHeight * 0.34, '-' + paid + ' 💰 医疗费', '#ffe08a');
-  say('🏥 输液和诊疗做完了（-' + paid + '💰），身体缓过来了！回家点「睡觉」好好休息一晚就能彻底康复。', 5000);
+  say('🏥 病已当场治好（医疗费 -' + paid + '💰）', 3000);
   Music.sfx('reward');
   progressFeedback(); updateUI(); save();
 }
@@ -18473,7 +18469,7 @@ function renderWorkStatus(){
     let hHtml = '';
     if (working) hHtml = ready ? '点开领取' : '关游戏也计时';
     else if (ls.key === 'weekend') hHtml = weekendGigOpenNow() ? '自由选班次' : '兼职已收工';
-    else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = ii.emoji + ' ' + ii.name + '<br>' + (ii.severe ? '点这去医院治疗' : (state.illness && state.illness.care !== 'none' ? '已治疗·需睡觉' : '效率 ' + Math.round(workSickMul() * 100) + '%')); }
+    else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = ii.emoji + ' ' + ii.name + '<br>' + (ii.severe ? '医院当场治好' : (state.illness && state.illness.care !== 'none' ? '已治疗·需睡觉' : '效率 ' + Math.round(workSickMul() * 100) + '%')); }
     else if (ls.key === 'tired') hHtml = '疲劳 ' + fatigueNow();
     else if (ls.key === 'done') hHtml = '明天再来';
     else if (ls.key === 'off') hHtml = openNow ? '可再接一班' : '今天先休息';
