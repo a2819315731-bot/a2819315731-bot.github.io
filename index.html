@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270101f';
+  var BUILD = '20270101g';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -10956,7 +10956,7 @@ const ACTIONS = [
   { id:'play',  icon:'🎧', name:'休闲', hint:'心情+10<br>精力+8<br>疲劳+6<br>清洁-3<br>饱食-5', cls:'', tip:'听音乐放松 · 从1级起每升1级各项加减多1点，封顶加减60' },
   { id:'wash',  icon:'🫧', name:'洗澡', hint:'清洁+27<br>精力+6<br>疲劳+6<br>饱食-3', cls:'', tip:'免费洗澡清洁解乏 · 从1级起每升1级各项加减多1点，封顶加减60' },
   { id:'work',  icon:'💼', name:'去上班', hint:'耗精力赚钱', cls:'', tip:'按时长计时 · 耗精力赚钱' },
-  { id:'sleep', icon:'🌙', name:'睡觉', hint:'恢复精力<br>扣房租水电', cls:'sleep', tip:'22:00–23:00 入睡有早睡加成；白天补觉恢复减少 · 扣房租水电' }
+  { id:'sleep', icon:'🌙', name:'睡觉', hint:'恢复疲劳<br>扣房租水电', cls:'sleep', tip:'22:00–23:00 入睡有早睡加成；睡觉恢复疲劳解乏 · 扣房租水电' }
 ];
 const SICK_REST_ACTS = {
   play:'生病中，先静养别折腾', wash:'生病中，先别冲凉'
@@ -16673,13 +16673,13 @@ function updateUI(){
     feed: hRow(hTok('饱', fd.satiety, true) + hTok('精', fd.energy, true)) + hRow(hTok('钱', feedCost, false)),
     play: hRow(hTok('心', pd.mood, true) + hTok('精', pd.energy, true) + hTok('疲', pd.fatigue, true), true) + hRow(hTok('洁', pd.clean, false) + hTok('饱', pd.satiety, false)),
     wash: hRow(hTok('洁', wd.clean, true) + hTok('精', wd.energy, true) + hTok('疲', wd.fatigue, true), true) + hRow(hTok('饱', wd.satiety, false)),
-    sleep: daytimeNapHint ? '白天补觉<br>恢复打折' : '恢复精力<br>扣房租水电'
+    sleep: daytimeNapHint ? '补觉解乏<br>恢复疲劳' : '恢复疲劳<br>扣房租水电'
   };
   const tips = {
     feed: (mealNow.dish || mealNow.label) + ' · 饱食+' + fd.satiety + ' · 精力+' + fd.energy + ' · 钱-' + feedCost + ' · 从1级起每升1级多1，封顶加减60',
     play: '听音乐放松 · 心情+' + pd.mood + ' · 精力+' + pd.energy + ' · 疲劳+' + pd.fatigue + ' · 清洁-' + pd.clean + ' · 饱食-' + pd.satiety + ' · 从1级起每升1级多1，封顶加减60',
     wash: washNow.label + ' · 清洁+' + wd.clean + ' · 精力+' + wd.energy + ' · 疲劳+' + wd.fatigue + ' · 饱食-' + wd.satiety + ' · 免费不花钱 · 从1级起每升1级多1，封顶加减60',
-    sleep: daytimeNapHint ? '白天补觉恢复打折 · 扣房租水电' : '恢复精力 · 扣房租水电'
+    sleep: daytimeNapHint ? '补觉恢复疲劳 · 扣房租水电' : '恢复精力疲劳 · 扣房租水电'
   };
   const actLabels = { feed: mealNow.label, wash: washNow.label };
   const actBox = document.getElementById('actionButtons');
@@ -17845,17 +17845,22 @@ function runSleepDayBreak(seq, sleepClock){
     if (itemEff('telescope')) loss -= floorUnlocked(3) ? 8 : 4;
     state.mood = Math.max(0, state.mood - Math.max(2, loss));
     if (itemEff('bedding')) state.mood = Math.min(statMax(), state.mood + 3);
-    // 睡眠恢复疲劳：休息日 / 周末恢复更多，生病、夜班或房屋受损后恢复减慢
-    let fatCut = 28 + (hi.sleepEnergy || 0) + (vinfo.fatigue || 0) + (state.worn.sleepCap ? 6 : 0) + (itemEff('nightLight') ? 4 : 0) + (itemEff('coffeeMaker') ? 3 : 0) + (itemEff('massageGun') ? 6 : 0) + (itemEff('deskChair') ? 4 : 0) + (itemEff('footSpa') ? 5 : 0) + (itemEff('acUnit') ? 8 : 0) + (itemEff('massageChair') ? 8 : 0);
+    // 睡眠恢复疲劳：睡觉明显解乏，夜间一觉至少恢复到疲劳余量的 85%，休息日/周末与助眠家具恢复更多
+    const fatBeforeSleep = fatigueNow();
+    let fatCut = 55 + (hi.sleepEnergy || 0) + (vinfo.fatigue || 0) + (state.worn.sleepCap ? 6 : 0) + (itemEff('nightLight') ? 4 : 0) + (itemEff('coffeeMaker') ? 3 : 0) + (itemEff('massageGun') ? 6 : 0) + (itemEff('deskChair') ? 4 : 0) + (itemEff('footSpa') ? 5 : 0) + (itemEff('acUnit') ? 8 : 0) + (itemEff('massageChair') ? 8 : 0);
     if (rested) fatCut += 12;
     if (newWeekend) fatCut += 8;
-    if (earlySleep) fatCut += 2;
-    if (nightShift) fatCut -= 8;
+    if (earlySleep) fatCut += 4;
+    if (nightShift) fatCut -= 4;
     if (nightStorm) fatCut -= 2;
-    if (sick) fatCut -= 6;
+    if (sick) fatCut -= 3;
     if (homeFx.fatigue) fatCut -= homeFx.fatigue;
-    if (daytimeNap) fatCut -= 8;
-    restoreFatigue(Math.max(6, Math.round(fatCut)));
+    if (daytimeNap) fatCut -= 3;
+    restoreFatigue(Math.max(35, Math.round(fatCut)));
+    if (!daytimeNap && fatigueNow() < Math.round(statMax() * 0.85)){
+      restoreFatigue(Math.round(statMax() * 0.85) - fatigueNow());
+    }
+    const fatGainSleep = fatigueNow() - fatBeforeSleep;
     state.asleep = false;
     state.busy = false;
     // 睡醒先从床上落回床边可站立地板，避免角色卡在床垫碰撞区
@@ -17869,12 +17874,12 @@ function runSleepDayBreak(seq, sleepClock){
     const noteTxt = pNotes.length ? '；' + pNotes.join('；') : '';
     const wdName = weekdayName();
     const wxHaz = weatherHouseHazard(nextWeather, caredNight);
-    let lifeNote = newWeekend
+    let lifeNote = (fatGainSleep > 0 ? ('，疲劳 +' + fatGainSleep) : '') + (newWeekend
       ? '，周末休息'
-      : (fatigueTooLow() ? '，今天先休息' : '');
+      : (fatigueTooLow() ? '，今天先休息' : ''));
     if (nightShift) lifeNote += '，夜班后睡得浅';
     if (earlySleep) lifeNote += '，早睡精神好';
-    if (daytimeNap) lifeNote += '，白天补觉恢复打折';
+    if (daytimeNap) lifeNote += '，补觉解乏';
     if (nightStorm) lifeNote += '，风雨吵得睡不沉';
     if (homeFx.count) lifeNote += homeFx.wetLeak ? (homeFx.dehum ? '，除湿机缓解了漏水' : '，雨雪夜漏水恢复打折') : '，小屋受损恢复打折';
     if (caredNight && !wxHaz) lifeNote += '，小屋保养得当';
