@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231p';
+  var BUILD = '20261231q';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -11062,7 +11062,8 @@ const JOB_DEFS = [
   {id:'warehouse',icon:'📦',name:'物流分拣班',shift:'中班',minutes:65,fish:298,xp:158,energy:44,level:13,reqCareer:3,group:'long',long:true,fatigue:55,hunger:26,dirt:6},
   {id:'longNight',icon:'🌙',name:'夜班理货',shift:'夜班',minutes:80,fish:310,xp:180,energy:42,level:9,reqCareer:3,group:'long',long:true,fatigue:70,hunger:24,dirt:5},
   {id:'longProject',icon:'💻',name:'项目攻坚班',shift:'项目班',minutes:72,fish:318,xp:210,energy:48,level:16,reqCareer:4,group:'long',long:true,fatigue:58,hunger:26,dirt:3},
-  {id:'weekendGig',icon:'🧺',name:'市集摆摊兼职',shift:'兼职',minutes:5,fish:215,xp:32,energy:20,level:1,group:'parttime',parttime:true,careerFlat:8,fatigue:14,hunger:12,dirt:3}
+  {id:'weekendGig',icon:'🧺',name:'市集摆摊兼职',shift:'兼职',minutes:5,fish:215,xp:32,energy:20,level:1,group:'parttime',parttime:true,careerFlat:8,fatigue:14,hunger:12,dirt:3},
+  {id:'weekendRun',icon:'🛵',name:'跑腿送单兼职',shift:'兼职',minutes:8,fish:320,xp:48,energy:24,level:1,group:'parttime',parttime:true,careerFlat:12,fatigue:18,hunger:15,dirt:4}
 ];
 function workLimit(){ return 2 + (state.level >= 12 ? 1 : 0); }
 const JOB_SHIFT_WINDOWS = {
@@ -11070,7 +11071,7 @@ const JOB_SHIFT_WINDOWS = {
   cafe:[13*60, 18*60 + 30], tutor:[18*60, 21*60], nightStore:[20*60 + 30, 22*60 + 30],
   longDay:[8*60, 17*60], officeDay:[13*60, 19*60], longCook:[10*60, 18*60],
   warehouse:[14*60, 21*60 + 30], longNight:[19*60, 22*60 + 30], longProject:[9*60, 19*60],
-  weekendGig:[9*60, 21*60]
+  weekendGig:[9*60, 21*60], weekendRun:[10*60, 22*60]
 };
 function jobShiftWindow(j){
   const arr = JOB_SHIFT_WINDOWS[j && j.id] || [8*60, 23*60];
@@ -18520,8 +18521,7 @@ function renderWorkStatus(){
 }
 let _jobListKey = '';
 function weekendGigOpenNow(){
-  const j = JOB_DEFS.find(function(x){ return x.id === 'weekendGig'; });
-  return !!(j && isWeekend() && jobTimeStatus(j).state === 'ok');
+  return !!(isWeekend() && JOB_DEFS.some(function(x){ return x.parttime && jobTimeStatus(x).state === 'ok'; }));
 }
 function renderWork(animateList){
   if (state.workDay !== state.day){ state.workDay = state.day; state.workCount = 0; }
@@ -18713,7 +18713,7 @@ function renderWork(animateList){
     const byPayAsc = function(a, b){ return (a.fish - b.fish) || (a.minutes - b.minutes); };
     if (weekend){
       const gG=document.createElement('div'); gG.className='jobGroupTitle'; gG.textContent='🧺 周末兼职'; list.appendChild(gG);
-      const jG=JOB_DEFS.find(function(x){ return x.id === 'weekendGig'; }); if (jG) addJobRow(jG);
+      JOB_DEFS.filter(function(j){ return !!j.parttime; }).sort(function(a, b){ return a.fish - b.fish; }).forEach(addJobRow);
     } else {
       const g1=document.createElement('div'); g1.className='jobGroupTitle'; g1.textContent='🌤 短班 · 工资从低到高'; list.appendChild(g1);
       JOB_DEFS.filter(function(j){ return j.group === 'short'; }).sort(byPayAsc).forEach(addJobRow);
