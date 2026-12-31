@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231t';
+  var BUILD = '20261231u';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -460,7 +460,6 @@
     #sickMask p{font-size:10.5px; line-height:1.4; margin:0 auto 4px; max-width:330px}
     .sickTip{font-size:9.8px; line-height:1.38; padding:4px 8px; margin-bottom:3px}
     #sickMask .evtBtns{gap:5px; margin-top:6px}
-.sickWorkTip{margin:3px auto 2px; max-width:292px; padding:7px 10px; border-radius:11px; font-size:11px; line-height:1.45; text-align:left; color:#ffe7bd; background:rgba(255,196,112,.12); border:1px solid rgba(255,196,112,.34)}
 #sickKeepWork{border-color:rgba(255,206,120,.65) !important; background:linear-gradient(180deg, rgba(122,88,42,.88), rgba(92,62,28,.92)) !important}
 #sickKeepWork b{color:#fff0d2 !important}
     #sickMask .evtBtns button{padding:5px 9px; gap:1px; border-radius:13px}
@@ -2565,7 +2564,6 @@ input, textarea{
         <h2 id="sickTitle">小禾感冒了</h2>
         <p id="sickDesc"></p>
         <div class="sickTip" id="sickTip"></div>
-        <div class="sickWorkTip" id="sickWorkTip" style="display:none"></div>
         <div class="evtBtns">
           <button id="sickKeepWork" type="button" style="display:none"><b>💼 继续带病上班（不请假）</b><i id="sickKeepWorkSub">不打断本班计时 · 下班照常领工资</i></button>
           <button id="buyMed"><b>买药治疗</b><i id="medCost"></i></button>
@@ -11766,42 +11764,42 @@ const ILLNESS_INFO = {
     workMul:0.65, workDurMul:1.20, fatCost:2, sleepE:11, sleepS:6, sleepM:8,
     cause:'气温变化或抵抗力下降',
     desc:'小禾感冒了，一直打喷嚏、流清鼻涕。',
-    tip:'治病要吃药或去医院，再配合睡觉休息才会好；硬扛只睡觉容易烧成高烧' },
+    tip:'吃药或就医后睡觉才好 · 硬扛易发烧' },
   fever: { name:'发烧', emoji:'🤒', med:'退烧药', cost:100, hospCost:220,
     workMul:0.50, workDurMul:1.35, fatCost:4, sleepE:20, sleepS:11, sleepM:13,
     cause:'感冒拖延或疲劳过度',
     desc:'小禾发烧了，额头滚烫、浑身乏力。',
-    tip:'退烧药配合睡觉能康复；硬扛会加重，医院输液恢复更快' },
+    tip:'退烧药加睡觉能好 · 输液更快' },
   gastro: { name:'急性肠胃炎', emoji:'🤢', med:'肠胃药', cost:90, hospCost:180,
     workMul:0.60, workDurMul:1.30, fatCost:3, sleepE:12, sleepS:10, sleepM:12,
     cause:'饱食长期低于 20，挨饿伤了胃',
     desc:'小禾胃里绞痛、上吐下泻，脸色很差。',
-    tip:'肠胃炎由长期挨饿引起：吃药或就医后，按时吃饭并睡觉静养' },
+    tip:'先吃药或就医 · 按时吃饭睡觉' },
   skin: { name:'皮肤感染', emoji:'🧴', med:'抗菌药膏', cost:80, hospCost:160,
     workMul:0.80, workDurMul:1.10, fatCost:2, sleepE:9, sleepS:6, sleepM:10,
     cause:'清洁长期低于 20，细菌滋生',
     desc:'小禾皮肤红肿发痒，总是忍不住想抓。',
-    tip:'注意清洁卫生，涂药膏或去医院开药后睡觉静养' },
+    tip:'注意清洁 · 涂药或就医后睡觉' },
   blues: { name:'焦虑抑郁', emoji:'😞', med:'解郁安神药', cost:120, hospCost:240,
     workMul:0.70, workDurMul:1.20, fatCost:3, sleepE:14, sleepS:8, sleepM:18,
     cause:'心情长期低于 20，压抑太久',
     desc:'小禾情绪低落到极点，提不起劲也睡不好。',
-    tip:'需要药物或心理疏导配合充足睡眠，别再独自硬撑' },
+    tip:'药物或疏导加睡眠 · 别硬撑' },
   neura: { name:'神经衰弱', emoji:'😵', med:'安神补脑液', cost:100, hospCost:200,
     workMul:0.60, workDurMul:1.25, fatCost:3, sleepE:14, sleepS:8, sleepM:14,
     cause:'精力长期低于 20，睡眠不足',
     desc:'小禾头晕耳鸣、注意力涣散、晚上失眠。',
-    tip:'脑神经长期紧绷，服药并好好睡一觉才能缓过来' },
+    tip:'服药配合睡眠才能缓过来' },
   overwork: { name:'过劳综合征', emoji:'🥴', med:'抗疲劳营养剂', cost:110, hospCost:220,
     workMul:0.55, workDurMul:1.30, fatCost:5, sleepE:16, sleepS:9, sleepM:12,
     cause:'疲劳余量长期低于 20，身体透支',
     desc:'小禾身体严重透支，肌肉酸痛、眼前发黑。',
-    tip:'身体透支过度，必须先治疗再充分睡觉，千万别硬撑上班' },
+    tip:'先治疗再睡觉 · 别硬撑上班' },
   collapse: { name:'重度虚脱', emoji:'🚑', med:'普通药剂', cost:460, hospCost:420, severe:true,
     workMul:0, workDurMul:1.50, fatCost:10, sleepE:28, sleepS:20, sleepM:25,
     cause:'五项身体指标全部长期低于 20',
     desc:'小禾多项身体指标长期极低，已严重脱水虚脱、站立不稳，普通药救不了！',
-    tip:'必须立即去医院输液急救，治疗后回家睡觉静养才能脱离危险' }
+    tip:'必须立即去医院输液急救' }
 };
 const LOW_STAT_KEYS = ['satiety', 'clean', 'mood', 'energy', 'fatigue'];
 const LOW_STAT_TO_ILL = { satiety:'gastro', clean:'skin', mood:'blues', energy:'neura', fatigue:'overwork' };
@@ -17541,7 +17539,7 @@ function repairAllCheck(hs){
   const badRoofWin = hs.parts.some(function(pt){ return pt.id === 'roof' || pt.id === 'window'; });
   if (badRoofWin && (wetWeatherNow() || windyWeatherNow())){
     r.code = 'weather'; r.short = '等天气好';
-    r.msg = (WEATHER_LABEL[currentWeather()] || '恶劣天气') + '天不能修屋顶或窗户，等天气转好再修，可先点房屋耐久分件修其他部位。';
+    r.msg = (WEATHER_LABEL[currentWeather()] || '恶劣天气') + '天不能修屋顶/窗户，可先修其他部位。';
     return r;
   }
   if (state.ap < hs.count){ r.code = 'ap'; r.short = '分件修缮'; r.msg = '一键全修需 ' + hs.count + ' 点行动点（当前剩 ' + state.ap + ' 点），可分件修缮。'; return r; }
@@ -17711,7 +17709,7 @@ function openSick(){
   const careLine = care === 'med' ? '✅ 已吃药 · 现在去睡觉休息就能康复'
     : (care === 'hosp' ? '✅ 已完成医院治疗 · 回家睡觉静养即可康复'
     : ('状态：尚未治疗 · 治病后再睡一觉才彻底好'));
-  document.getElementById('sickTip').textContent = careLine + ' ｜ ' + info.tip + (state.illness.days > 0 ? '（已拖 ' + state.illness.days + ' 天）' : '');
+  document.getElementById('sickTip').textContent = (care !== 'none' ? careLine : info.tip) + (state.illness.days > 0 ? '（已拖 ' + state.illness.days + ' 天）' : '');
   const buy = document.getElementById('buyMed');
   const goH = document.getElementById('goHospital');
   if (care !== 'none'){
@@ -17732,45 +17730,39 @@ function openSick(){
     } else {
       goH.classList.remove('urgent');
       buy.querySelector('b').textContent = poorMed ? '欠款额度已满' : ('买' + info.med);
-      document.getElementById('medCost').textContent = poorMed ? ('欠款已达 ' + MAX_DEBT + '💰 上限，先赚钱还债') : (shortMed ? ('花 ' + cost + '💰（钱不够可欠费买药）') : ('花 ' + cost + '💰 · 吃药延时过程后睡觉静养'));
+      document.getElementById('medCost').textContent = poorMed ? ('欠款已达 ' + MAX_DEBT + '💰 上限，先赚钱还债') : (shortMed ? ('花 ' + cost + '💰（钱不够可欠费买药）') : ('花 ' + cost + '💰 · 吃药后睡觉康复'));
       document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 欠款已满不能去' : '🏥 去医院输液治疗';
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限') : (shortHosp ? ('花 ' + hCost + '💰（钱不够可欠费治疗）') : ('花 ' + hCost + '💰 · 医院诊疗过程+回家睡觉'));
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限') : (shortHosp ? ('花 ' + hCost + '💰（钱不够可欠费治疗）') : ('花 ' + hCost + '💰 · 治疗后回家睡觉'));
     }
     buy.disabled = poorMed || !!info.severe;
     goH.disabled = poorHosp;
   }
   const workingNow = !!state.work;
-  const workTipEl = document.getElementById('sickWorkTip');
   const keepWBtn = document.getElementById('sickKeepWork');
   const workEnded = workingNow && Date.now() >= state.work.end;
-  if (workTipEl && keepWBtn){
+  if (keepWBtn){
     if (workingNow){
       keepWBtn.style.display = 'flex';
-      keepWBtn.querySelector('b').textContent = workEnded ? '💼 下班领工资（先不治病）' : '💼 继续带病上班（不请假）';
-      document.getElementById('sickKeepWorkSub').textContent = workEnded ? '已到下班点 · 领回本班全部工资' : '不打断本班计时 · 下班照常领工资';
-      workTipEl.style.display = 'block';
-      workTipEl.textContent = workEnded
-        ? '💼 本班已到点：点上方「下班领工资」先拿回工资下班；下方治病按钮也会先帮你领薪再去治，不亏工资。'
-        : '💼 正在上班中：推荐点上方「继续带病上班」，绝不打断本班计时。下方带「请假」的按钮会提前结束本班（本班无工资），想清楚再点。';
+      keepWBtn.querySelector('b').textContent = workEnded ? '💼 下班领工资' : '💼 继续带病上班';
+      document.getElementById('sickKeepWorkSub').textContent = workEnded ? '领回本班工资下班' : '不请假 · 下班照领工资';
     } else {
       keepWBtn.style.display = 'none';
-      workTipEl.style.display = 'none';
     }
   }
   const skM = document.getElementById('skipMed');
   if (workingNow){
     if (care !== 'none'){
       buy.querySelector('b').textContent = '😴 下班后再睡觉静养';
-      document.getElementById('medCost').textContent = '药已吃过 · 先上班，下班领薪后睡一觉康复';
+      document.getElementById('medCost').textContent = '下班领薪后睡觉康复';
     } else if (!info.severe){
       buy.querySelector('b').textContent = poorMed ? '欠款额度已满' : ('请假买药：' + info.med);
-      if (!poorMed && !workEnded) document.getElementById('medCost').textContent += ' · 提前离岗本班无工资';
+      if (!poorMed) document.getElementById('medCost').textContent = workEnded ? ('花 ' + cost + '💰 · 先领薪下班') : ('花 ' + cost + '💰 · 请假无工资');
     }
     if (!poorHosp){
       document.getElementById('goHospital').querySelector('b').textContent = info.severe ? '🚑 请假去医院急救' : '🏥 请假去医院治疗';
-      if (!workEnded) document.getElementById('hospCostTxt').textContent += ' · 提前离岗无工资';
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已满 ' + MAX_DEBT + '💰') : (workEnded ? ('花 ' + hCost + '💰 · 先领薪下班') : ('花 ' + hCost + '💰 · 请假无工资'));
     }
-    if (skM){ skM.querySelector('b').textContent = '暂不治疗 · 继续上班'; skM.querySelector('i').textContent = '不打断上班先观察 · 拖着不治可能加重'; }
+    if (skM){ skM.querySelector('b').textContent = '暂不治疗 · 继续上班'; skM.querySelector('i').textContent = '先观察 · 不治易加重'; }
   } else if (skM){
     skM.querySelector('b').textContent = '暂不治疗'; skM.querySelector('i').textContent = '先观察，只睡觉不吃药会加重';
   }
@@ -17924,10 +17916,10 @@ function applyHospitalCareResult(d){
 function keepWorkingSick(){
   closeSick();
   if (state.work && Date.now() >= state.work.end){
-    if (claimWork()) say('到点下班，工资已领到手！现在已下班，可以安心去治病休息了。', 3800);
-    else say('先领工资下班，之后再去治病。', 3000);
+    if (claimWork()) say('已领薪下班 · 可安心治病', 2800);
+    else say('先领薪下班再治病', 2400);
   } else if (state.work){
-    say('没请假：小禾留在岗位继续带病上班（效率降低），下班后再去治病。', 3600);
+    say('继续带病上班 · 下班再治', 2400);
   }
   updateUI(); save();
   return true;
