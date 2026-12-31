@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231r';
+  var BUILD = '20261231s';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -11062,8 +11062,8 @@ const JOB_DEFS = [
   {id:'warehouse',icon:'📦',name:'物流分拣班',shift:'中班',minutes:65,fish:298,xp:158,energy:44,level:13,reqCareer:3,group:'long',long:true,fatigue:55,hunger:26,dirt:6},
   {id:'longNight',icon:'🌙',name:'夜班理货',shift:'夜班',minutes:80,fish:310,xp:180,energy:42,level:9,reqCareer:3,group:'long',long:true,fatigue:70,hunger:24,dirt:5},
   {id:'longProject',icon:'💻',name:'项目攻坚班',shift:'项目班',minutes:72,fish:318,xp:210,energy:48,level:16,reqCareer:4,group:'long',long:true,fatigue:58,hunger:26,dirt:3},
-  {id:'weekendGig',icon:'🧺',name:'市集摆摊兼职',shift:'兼职',minutes:5,fish:215,xp:32,energy:20,level:1,group:'parttime',parttime:true,careerFlat:8,fatigue:14,hunger:12,dirt:3},
-  {id:'weekendRun',icon:'🛵',name:'跑腿送单兼职',shift:'兼职',minutes:8,fish:320,xp:48,energy:24,level:1,group:'parttime',parttime:true,careerFlat:12,fatigue:18,hunger:15,dirt:4}
+  {id:'weekendGig',icon:'🧺',name:'市集摆摊兼职',shift:'兼职',minutes:5,fish:215,xp:0,energy:20,level:1,group:'parttime',parttime:true,fatigue:14,hunger:12,dirt:3},
+  {id:'weekendRun',icon:'🛵',name:'跑腿送单兼职',shift:'兼职',minutes:8,fish:320,xp:0,energy:24,level:1,group:'parttime',parttime:true,fatigue:18,hunger:15,dirt:4}
 ];
 function workLimit(){ return 2 + (state.level >= 12 ? 1 : 0); }
 const JOB_SHIFT_WINDOWS = {
@@ -11308,8 +11308,8 @@ function startWork(id){
   fish *= 1 + (state.talents.work || 0) * 0.10 + (state.worn.backpack ? 0.08 : 0);
   fish *= ensureEcon().prod;
   fish *= lk.payMul * sickMul;
-  const xp = Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
-  const careerGain = Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * lk.careerMul * sickMul));
+  const xp = j.parttime ? 0 : Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
+  const careerGain = j.parttime ? 0 : Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * lk.careerMul * sickMul));
   let moodHit = 0;
   if (luck === 'rough'){
     moodHit = (sickNow ? 7 : 5) - (itemEff('memoBoard') ? 2 : 0);
@@ -11370,9 +11370,9 @@ function claimWork(){
   wsClaim.workFish = Math.min(99999999, (wsClaim.workFish || 0) + w.fish);
   state.totalJobs++;
   state.workedToday = true;
-  addXp(w.xp);
-  const careerGain = Math.max(0, Number(w.careerXp) || Math.max(2, Math.round(j.minutes * 2)));
-  state.careerXp = (state.careerXp || 0) + careerGain;
+  if (!j.parttime) addXp(w.xp);
+  const careerGain = j.parttime ? 0 : Math.max(0, Number(w.careerXp) || Math.max(2, Math.round(j.minutes * 2)));
+  if (!j.parttime) state.careerXp = (state.careerXp || 0) + careerGain;
   // 每 10 班一次绩效考核：顺利 +2、正常 +1、不顺 0、带病再 -1；8 分及格涨薪（前 4 档 +5%，之后每次 +2%，无满档）。
   const perfVal = Math.max(0, (luck === 'great' ? 2 : (luck === 'normal' ? 1 : 0)) - (sickAtWork ? 1 : 0));
   state.reviewShifts = Math.max(0, Math.min(SALARY_REVIEW_EVERY - 1, Math.round(state.reviewShifts || 0))) + 1;
@@ -11416,7 +11416,7 @@ function claimWork(){
   if (sickAtWork) workNote += ' · 带病上班 -' + Math.round((1 - (w.sickMul || 1)) * 100) + '%';
   workNote += ' · 心情' + (moodDelta >= 0 ? '+' : '') + moodDelta;
   if (fishBeforePay < 0) workNote += ' · 抵欠款 ' + Math.min(-fishBeforePay, w.fish) + '💰' + (state.fish < 0 ? '（仍欠 ' + Math.abs(state.fish) + '💰）' : '（已回正）');
-  say('🎉 ' + j.name + ' · 工资 +' + w.fish + ' 💰 · 阅历 +' + w.xp + ' · 职业 +' + careerGain + workNote + tiredTip, (promoted || raised) ? 4800 : 3800);
+  say('🎉 ' + j.name + ' · 工资 +' + w.fish + ' 💰' + (j.parttime ? '' : (' · 阅历 +' + w.xp + ' · 职业 +' + careerGain)) + workNote + tiredTip, (promoted || raised) ? 4800 : 3800);
   celebrate('work', { text: '💼 下班领薪 +' + w.fish + '💰' + (promoted ? ' · 升职啦' : (raised ? ' · 涨薪啦' : '')) });
   if (promoted || raised){
     screenFlash('flash-soft'); wfxAction('reward'); Music.sfx('reward');
@@ -18693,7 +18693,7 @@ function renderWork(animateList){
       row.title = locked ? unlock.why : rowTips.join(' · ');
       row.innerHTML =
         '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+j.minutes+' 分钟<span class="shiftTag">'+(j.sixHours ? '6小时 · ' : '')+(j.shift || '班次')+' '+jobShiftShort(j)+'</span></span></div></div>' +
-        '<div class="jobDesc"><em>精力 -'+cost+' · 约 '+estPay+' 💰<br>疲劳-'+fatCost+' · 阅历+'+estXp+' · 职业+'+careerGain+'</em>' +
+        '<div class="jobDesc"><em>精力 -'+cost+' · 约 '+estPay+' 💰<br>疲劳-'+fatCost+(j.parttime ? '' : ' · 阅历+'+estXp+' · 职业+'+careerGain)+'</em>' +
         (!locked && sickNow ? '<em class="jobLock">🤒 带病上班 · 效率 '+sickPct+'%</em>' : '') +
         (locked ? (unlock.why.indexOf('需 Lv.') === 0 ? '' : '<em class="jobLock">🔒 '+unlock.why+'</em>') : (j.id === 'longNight' || j.nightShift ? '<em class="jobLock">🌙 睡醒恢复少 · 易生病</em>' : '')) + '</div>';
       let bt = '';
