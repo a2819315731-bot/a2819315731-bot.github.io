@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231w';
+  var BUILD = '20261231x';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -2253,7 +2253,6 @@
 .bkBar{height:6px; margin-top:5px; border-radius:99px; background:rgba(255,240,220,.12); overflow:hidden}
 .bkBar i{display:block; width:0; height:100%; border-radius:99px; background:linear-gradient(90deg,#ffc978,#ffe6a8); transition:width .3s ease}
 .bankPop .bkHouse .huGo{width:100%; margin-top:6px; padding:5px 6px; min-height:28px; font-size:10.5px}
-#fishPill.inDebt{border-color:rgba(255,110,125,.8)!important;}#fishPill.inDebt #fishTxt{color:#ff8f99!important;}
 </style>
 
 <style>
@@ -9919,7 +9918,7 @@ function canUpgradeHome(){
   if (!nx) return false;
   if (homeDamageSummary().count) return false;
   const c = careerInfo();
-  return state.level >= nx.reqLevel && c.tier >= nx.reqCareer && canAffordCredit(nx.cost);
+  return state.level >= nx.reqLevel && c.tier >= nx.reqCareer && canAffordNow(nx.cost);
 }
 // 生活品质档位（0–5）：住房档次、自有房和存款越多，日常开销自然越高，同时吃得更好、洗护更舒服
 function lifeTier(){
@@ -10135,43 +10134,33 @@ function bankFixedInfo(){
   const rate = bankFixedRateNow();
   return { daysLeft: Math.max(0, start + term - state.day), interest: Math.round(f * rate * term / 365) };
 }
-// 统一扣款：先用现金，不够再用活期存款；都不够允许倒欠成负现金，后续赚钱自动回正
-const MAX_DEBT = 5000;
-let _debtCapTipAt = 0;
-// 可用额度 = 当前现金(可为负欠款) + 活期存款 + 最多可透支的 5000💰
-function creditAvail(){
-  const f = Number(state.fish) || 0;
-  const sb = Math.max(0, Number(state.bankSave) || 0);
-  return Math.floor(f + sb + MAX_DEBT);
+// 统一扣款：先用现金，不够再用活期存款；余额不足整笔拒付
+function cashHaveNow(){
+  const cash = Math.max(0, Math.floor(state.fish || 0));
+  const bank = Math.max(0, Number(state.bankSave) || 0);
+  return Math.floor(cash + bank);
 }
-function canAffordCredit(amount){
-  return Math.max(0, Math.round(Number(amount) || 0)) <= creditAvail();
+function canAffordNow(amount){
+  const need = Math.max(0, Math.round(Number(amount) || 0));
+  return need <= cashHaveNow();
 }
-function debtCapTip(){
+let _noMoneyTipAt = 0;
+function noMoneyTip(){
   const now = Date.now();
-  if (now - _debtCapTipAt < 2500) return;
-  _debtCapTipAt = now;
-  say('欠款已达上限 ' + MAX_DEBT + '💰，不能再超支了，先赚钱还债（或花活期余额）', 3400);
+  if (now - _noMoneyTipAt < 2000) return;
+  _noMoneyTipAt = now;
+  say('钱不够了（现金+活期共 ' + cashHaveNow() + '💰），先赚钱再花', 2600);
 }
 function spendMoney(amount){
   const total = Math.max(0, Math.round(Number(amount) || 0));
   if (total <= 0) return 0;
-  if (!canAffordCredit(total)){ debtCapTip(); return 0; }
-  const f0 = Math.floor(Number(state.fish) || 0);
-  const fromFish = Math.max(0, Math.min(f0, total));
-  let left = total - fromFish;
-  if (left > 0){
-    const sb = Math.max(0, Math.floor(Number(state.bankSave) || 0));
-    const fromBank = Math.min(sb, left);
-    if (fromBank > 0){
-      state.bankSave = Math.max(0, Math.round(((Number(state.bankSave) || 0) - fromBank) * 10000) / 10000);
-      left -= fromBank;
-    }
-  }
-  state.fish = Math.max(-MAX_DEBT, (f0 - fromFish) - left);
-  if (f0 >= 0 && state.fish < 0){
-    setTimeout(function(){ if (state.fish < 0) say('💰 钱不够先记账了：欠款 ' + Math.abs(state.fish) + ' 💰（最多欠 ' + MAX_DEBT + '💰），赚钱自动还清', 3400); }, 60);
-  }
+  const cash = Math.max(0, Math.floor(state.fish || 0));
+  const bank = Math.max(0, Number(state.bankSave) || 0);
+  if (cash + bank < total) return 0;
+  const useCash = Math.min(cash, total);
+  const useBank = total - useCash;
+  state.fish = cash - useCash;
+  state.bankSave = Math.round((bank - useBank) * 10000) / 10000;
   return total;
 }
 function bankBusy(){
@@ -10431,7 +10420,7 @@ function eduCanStudy(){
   if (state.busy || state.asleep) return { ok:false, why:'忙碌中', fee:fee };
   if (state.illness) return { ok:false, why:'生病静养', fee:fee };
   if (certStudyLeft() <= 0) return { ok:false, why:'今日已满', fee:fee };
-  if (!canAffordCredit(fee)) return { ok:false, why:'欠款已满上限', fee:fee };
+  if (!canAffordNow(fee)) return { ok:false, why:'钱不够', fee:fee };
   if ((state.energy || 0) < certEnergyCost() + 7) return { ok:false, why:'精力不足', fee:fee };
   if ((state.satiety || 0) < 20) return { ok:false, why:'先吃饭', fee:fee };
   return { ok:true, why:'', fee:fee };
@@ -10461,7 +10450,7 @@ function applyStudyEduNow(){
   const st = eduState();
   if (st.stage >= EDU_STAGES.length){ updateUI(); save(); return; }
   const cur = EDU_STAGES[st.stage], wasFirst = st.cnt <= 0, fee = eduNextFee().fee;
-  if (!canAffordCredit(fee)){ debtCapTip(); updateUI(); save(); return; }
+  if (!canAffordNow(fee)){ noMoneyTip(); updateUI(); save(); return; }
   spendMoney(fee);
   econAdd('spend', fee);
   state.energy = Math.max(0, state.energy - certEnergyCost());
@@ -10521,7 +10510,7 @@ function buyCarStage(){
   if (lv >= CAR_STAGES.length){ say('已经换上最好的代步车了。', 2200); return false; }
   const nx = CAR_STAGES[lv], prev = lv > 0 ? CAR_STAGES[lv - 1] : null;
   const diff = nx.cost - (prev ? prev.cost : 0);
-  if (!canAffordCredit(diff)){ debtCapTip(); return false; }
+  if (!canAffordNow(diff)){ noMoneyTip(); return false; }
   spendMoney(diff); econAdd('spend', diff);
   state.carLv = nx.lv;
   say(nx.icon + ' 喜提' + nx.name + '！' + (prev ? '旧车置换补差价 -' + diff + '💰' : '全款 -' + diff + '💰') + ' · 五项状态上限升至 ' + nx.statCap + '（+' + nx.capAdd + '）', 4600);
@@ -10555,9 +10544,9 @@ function renderCarCard(){
   if (sEl) sEl.textContent = (cur ? ('补差价 ' + diff + '💰 · ') : ('价格 ' + diff + '💰 · ')) + '换后：五项状态上限 ' + nx.statCap + '（+' + upDiff + '）· 上班精力耗 -' + nx.energySave + ' · 通勤疲劳减免 ' + nx.fatSave + ' · 工资 +' + Math.round(nx.payBonus * 100) + '%';
   if (fEl) fEl.style.width = Math.min(100, Math.round(have / diff * 100)) + '%';
   if (bEl){
-    const canPayCar = canAffordCredit(diff);
+    const canPayCar = canAffordNow(diff);
     bEl.disabled = !canPayCar;
-    bEl.textContent = canPayCar ? ((cur ? '置换 ' : '买下 ') + nx.name + ' · ' + diff + '💰') : ('欠款已满 ' + MAX_DEBT + '💰，先还债');
+    bEl.textContent = canPayCar ? ((cur ? '置换 ' : '买下 ') + nx.name + ' · ' + diff + '💰') : ('钱不够（还差 ' + Math.max(1, diff - cashHaveNow()) + '💰）');
   }
 }
 
@@ -10595,7 +10584,7 @@ function certCanStudy(def){
   if (state.illness) return { ok:false, why:'生病静养' };
   if (certStudyLeft() <= 0) return { ok:false, why:'今日已满' };
   const cost = def.costs[lv];
-  if (!canAffordCredit(cost)) return { ok:false, why:'欠款已达上限' };
+  if (!canAffordNow(cost)) return { ok:false, why:'钱不够' };
   if ((state.energy || 0) < certEnergyCost() + 7) return { ok:false, why:'精力不足' };
   if ((state.satiety || 0) < 20) return { ok:false, why:'先吃饭' };
   return { ok:true, why:'' };
@@ -10626,7 +10615,7 @@ function applyStudyCertNow(id){
   const lv = certLv(id);
   if (lv >= def.costs.length){ updateUI(); save(); return; }
   const cost = def.costs[lv];
-  if (!canAffordCredit(cost)){ debtCapTip(); updateUI(); save(); return; }
+  if (!canAffordNow(cost)){ noMoneyTip(); updateUI(); save(); return; }
   if (!state.certs || typeof state.certs !== 'object') state.certs = { office:0, cook:0, drive:0 };
   spendMoney(cost); econAdd('spend', cost);
   state.energy = Math.max(0, state.energy - certEnergyCost());
@@ -10895,8 +10884,8 @@ function renderHomeUpPop(){
   if (dmg) bTxt = '房屋有破损，先点上方「房屋耐久」修缮';
   else if (state.level < nx.reqLevel) bTxt = '等级不够（需升到 Lv.' + nx.reqLevel + '）';
   else if (c.tier < nx.reqCareer) bTxt = '职级不够（需「' + careerTierName(nx.reqCareer) + '」）';
-  else if (!canAffordCredit(nx.cost)) bTxt = '欠款已满 5000💰，先赚钱还债';
-  else { dis = false; bTxt = state.work ? '小禾上班中 · 下班再扩建' : (state.fish + (Number(state.bankSave) || 0) < nx.cost ? ('立即扩建 · ' + nx.cost + '💰（可欠费）') : ('立即扩建 · ' + nx.cost + '💰')); }
+  else if (!canAffordNow(nx.cost)) bTxt = '钱不够（需 ' + nx.cost + '💰）';
+  else { dis = false; bTxt = state.work ? '小禾上班中 · 下班再扩建' : ('立即扩建 · ' + nx.cost + '💰'); }
   const asUp = state.actSession;
   if (asUp && (asUp.kind === 'homeUp' || asUp.kind === 'villaUp')){
     const pct = asUp.phase === 'do' ? Math.min(99, Math.floor((performance.now() - asUp.t0) / asUp.dur * 100)) : 0;
@@ -11342,7 +11331,6 @@ function claimWork(){
   const luck = (w.luck === 'great' || w.luck === 'rough') ? w.luck : (w.excellent ? 'great' : 'normal');
   const lk = WORK_LUCK_INFO[luck] || WORK_LUCK_INFO.normal;
   const sickAtWork = !!w.sickWork;
-  const fishBeforePay = Math.floor(state.fish);
   state.fish += w.fish;
   econAdd('income', w.fish);
   const wsClaim = ensureWeekStats();
@@ -11395,7 +11383,6 @@ function claimWork(){
   if (w.excellent) workNote += ' · 优秀 ×1.5';
   if (sickAtWork) workNote += ' · 带病上班 -' + Math.round((1 - (w.sickMul || 1)) * 100) + '%';
   workNote += ' · 心情' + (moodDelta >= 0 ? '+' : '') + moodDelta;
-  if (fishBeforePay < 0) workNote += ' · 抵欠款 ' + Math.min(-fishBeforePay, w.fish) + '💰' + (state.fish < 0 ? '（仍欠 ' + Math.abs(state.fish) + '💰）' : '（已回正）');
   say('🎉 ' + j.name + ' · 工资 +' + w.fish + ' 💰' + (j.parttime ? '' : (' · 阅历 +' + w.xp + ' · 职业 +' + careerGain)) + workNote + tiredTip, (promoted || raised) ? 4800 : 3800);
   celebrate('work', { text: '💼 下班领薪 +' + w.fish + '💰' + (promoted ? ' · 升职啦' : (raised ? ' · 涨薪啦' : '')) });
   if (promoted || raised){
@@ -12018,7 +12005,7 @@ function load(rawArg){
     };
     s.day = num(s.day, 1, 999999, 1);
     s.ap = num(s.ap, 0, 5, 0);
-    s.fish = Math.max(-5000, num(s.fish, -5000, 1e13, 0));
+    s.fish = Math.max(0, num(s.fish, 0, 1e13, 0));
   s.carLv = num(d.carLv, 0, CAR_STAGES.length, 0);
     ['satiety','mood','clean','energy'].forEach(function(k){
       const v = (typeof s[k] === 'number' && isFinite(s[k])) ? s[k] : 70;
@@ -15705,8 +15692,6 @@ function updateUI(){
   if (daySub.textContent !== dayTxtNow) daySub.textContent = dayTxtNow;
   updateWeatherTag();
   softText(fishTxt, state.fish);
-  const fpEl = document.getElementById('fishPill');
-  if (fpEl) fpEl.classList.toggle('inDebt', state.fish < 0);
   const s = stageOf(state.growth);
   softText(stageTxt, 'Lv.' + state.level + ' · ' + STAGES[s].name);
   const apTotal = Math.max(0, apMax()), apHave = Math.max(0, Math.min(apTotal, state.ap));
@@ -15769,7 +15754,7 @@ function updateUI(){
       if (!dim && a === 'sleep' && state.work) dim = true;
       if (!dim && a !== 'sleep' && a !== 'work'){
         if (state.work || state.ap <= 0) dim = true;
-        else if (a === 'feed' && (state.satiety >= 98 || !canAffordCredit(feedCost))) dim = true;
+        else if (a === 'feed' && (state.satiety >= 98 || !canAffordNow(feedCost))) dim = true;
         else if (a === 'wash' && state.clean >= 98 && fatigueNow() >= 100 && state.energy >= 98) dim = true;
       }
       if (state.illness && SICK_REST_ACTS[a]) dim = true;
@@ -15778,7 +15763,7 @@ function updateUI(){
   }
   renderWorkStatus();
   renderHouseDurBadge();
-  if (evtMask && evtMask.classList.contains('show')) syncEvtButtonsCredit(false);
+  if (evtMask && evtMask.classList.contains('show')) syncEvtButtonsAfford(false);
 }
 
 const EFF_STAT_KEYS = { mood:1, satiety:1, clean:1, energy:1, fatigue:1 };
@@ -16021,7 +16006,7 @@ function finishActSession(now){
     if (!it || !state.owned[it.id]){ updateUI(); save(); return; }
     if (!isNew && itemFixCountOf(it.id) >= ITEM_MAX_FIX){ say(it.name + ' 已修满 5 次，这次没修成，请直接换新', 3000); updateUI(); save(); return; }
     const cost = isNew ? itemNewCost(it) : itemFixCost(it);
-    if (!canAffordCredit(cost)){ debtCapTip(); updateUI(); save(); return; }
+    if (!canAffordNow(cost)){ noMoneyTip(); updateUI(); save(); return; }
     const paidFixNow = spendMoney(cost);
     if (paidFixNow > 0) econAdd('spend', paidFixNow);
     ensureItemDur()[it.id] = isNew ? 100 : 80;
@@ -16624,7 +16609,7 @@ function doAction(act){
   if (act === 'feed'){
     const fdAct = feedDeltaNow(clockAtAct);
     const cost = fdAct.cost;
-    if (!canAffordCredit(cost)){ debtCapTip(); return false; }
+    if (!canAffordNow(cost)){ noMoneyTip(); return false; }
     if (state.satiety >= 98){ say('小禾吃得很饱，实在吃不下了'); return false; }
     const spot = findStandNear(EAT_SPOT[0], EAT_SPOT[1]);
     startActSession({
@@ -16666,7 +16651,7 @@ function applyDailyActResult(kind, d){
     const fd = d.fx || feedDeltaNow();
     const cost = typeof d.cost === 'number' ? d.cost : fd.cost;
     {
-      if (!canAffordCredit(cost)){ debtCapTip(); updateUI(); save(); return; }
+      if (!canAffordNow(cost)){ noMoneyTip(); updateUI(); save(); return; }
       const bSat = state.satiety || 0, bEn = state.energy || 0;
       const paidMealNow = spendMoney(cost);
       if (paidMealNow > 0) econAdd('spend', paidMealNow);
@@ -16676,7 +16661,7 @@ function applyDailyActResult(kind, d){
       recordAction();
       const rSat = state.satiety - bSat, rEn = state.energy - bEn;
       fxMeta = { cost:cost, gain:rSat, energy:rEn };
-      say((d.say || '小禾吃饱啦') + ' 饱食 ' + pSign(rSat) + '、精力 ' + pSign(rEn) + '、钱 -' + cost + (w.hat && d.mult === 1 ? '，棒球帽一戴胃口大开' : '') + (state.fish < 0 ? '（欠款中）' : ''));
+      say((d.say || '小禾吃饱啦') + ' 饱食 ' + pSign(rSat) + '、精力 ' + pSign(rEn) + '、钱 -' + cost + (w.hat && d.mult === 1 ? '，棒球帽一戴胃口大开' : ''));
     }
   } else if (kind === 'play'){
     const pd = d.fx || playDeltaNow();
@@ -16824,14 +16809,14 @@ function runSleepDayBreak(seq, sleepClock){
     const paidUpkeep = spendMoney(upkeep);
     if (paidUpkeep) econAdd('spend', paidUpkeep);
     const unpaidUpkeep = upkeep - paidUpkeep;
-    // 每日固定账单：和房贷一样先用现金、不够再从活期自动划扣，都不够才记欠费
+    // 每日固定账单：先用现金不够再用活期，付得起才整笔扣
     const bill = dailyHousingBill();
     const paidRent = spendMoney(bill.rent);
     const paidUtilities = spendMoney(bill.utilities);
     const paidBill = paidRent + paidUtilities;
     if (paidBill) econAdd('spend', paidBill);
     const unpaidBill = bill.total - paidBill;
-    // 房贷每日自动还款（先扣现金，再扣活期；都不够则记欠款）
+    // 房贷每日自动还款（先扣现金再扣活期，只扣实有余额）
     let loanPaid = 0, loanMissed = 0, loanCleared = false;
     if (state.houseOwned && state.houseLoan > 0 && state.houseLoanDaily > 0){
       const due = Math.min(state.houseLoan, state.houseLoanDaily);
@@ -16936,11 +16921,11 @@ function runSleepDayBreak(seq, sleepClock){
           : '，上周上班 ' + weekSummary.workDays + '/5 天')
       : '';
     const msgDur = (pNotes.length || lifeNote.length || weekNote.length) ? 4800 : 4200;
-    const rentNote = state.houseOwned ? '免房租' : ('房租 -' + bill.rent);
+    const rentNote = state.houseOwned ? '免房租' : ('房租 -' + paidRent);
     const loanNote = (state.houseOwned && state.houseLoanDaily > 0 && (loanPaid || loanMissed))
-      ? (' · 房贷 -' + loanPaid + (loanMissed ? '（欠 ' + loanMissed + '）' : ''))
+      ? (' · 房贷 -' + loanPaid)
       : '';
-    const financeNote = '补贴 +' + subsidy + ' 💰 · ' + rentNote + ' · 水电 -' + bill.utilities + ' · 杂费 -' + upkeep + loanNote + (shortfall ? '（欠 ' + shortfall + '）' : '') + (demandItPaid > 0 ? ' · 活期利息 +' + bankFmt2(demandItPaid) + ' 💰' : '');
+    const financeNote = '补贴 +' + subsidy + ' 💰 · ' + rentNote + ' · 水电 -' + paidUtilities + ' · 杂费 -' + paidUpkeep + loanNote + (shortfall ? '（余额不足未付齐）' : '') + (demandItPaid > 0 ? ' · 活期利息 +' + bankFmt2(demandItPaid) + ' 💰' : '');
     const dayHead = '☀️ 第 ' + state.day + ' 天 · ' + wdName + '：';
     if (gotSick){
       const ni = illnessInfo();
@@ -17095,7 +17080,7 @@ function triggerEvent(isSudden){
   evtA.innerHTML = '<b>' + ev.a.label + '</b><i>' + ev.a.tip + '</i>';
   evtB.innerHTML = '<b>' + ev.b.label + '</b><i>' + ev.b.tip + '</i>';
   evtB.style.display = '';
-  syncEvtButtonsCredit(true);
+  syncEvtButtonsAfford(true);
   showMaskSmooth(evtMask);
   lastEventPopAt = Date.now();
   uiSparkAt(innerWidth / 2, innerHeight * 0.4, 8, ['#b8dcff','#ffe3a0','#ffffff'], 72);
@@ -17116,7 +17101,7 @@ function triggerRewardEvent(){
   evtDesc.textContent = ev.desc;
   evtA.innerHTML = '<b>收下奖励</b><i>' + ev.tip + '</i>';
   evtB.style.display = 'none';
-  syncEvtButtonsCredit(true);
+  syncEvtButtonsAfford(true);
   showMaskSmooth(evtMask);
   uiSparkAt(innerWidth / 2, innerHeight * 0.4, 10, ['#ffe08a','#ffb6ca','#9bd8ff'], 78);
   updateUI();
@@ -17148,7 +17133,7 @@ function triggerDisasterEvent(){
   evtA.innerHTML = '<b>' + ev.a.label + '</b><i>' + ev.a.tip + homeDamageTip(ev.a.dmg) + '</i>';
   evtB.innerHTML = '<b>' + ev.b.label + '</b><i>' + ev.b.tip + homeDamageTip(ev.b.dmg) + '</i>';
   evtB.style.display = '';
-  syncEvtButtonsCredit(true);
+  syncEvtButtonsAfford(true);
   evtMask.classList.add('disaster');
   showMaskSmooth(evtMask);
   _lastDisasterIdx = idx;
@@ -17181,7 +17166,7 @@ function chooseEvent(which){
     if (!dev){ state.disasterOpen = null; evtMask.classList.remove('show', 'disaster'); updateUI(); return; }
     const dopt = which === 0 ? dev.a : dev.b;
     const dcost = evtOptFishCost(dopt);
-    if (dcost > 0 && !canAffordCredit(dcost)){ syncEvtButtonsCredit(false); debtCapTip(); return; }
+    if (dcost > 0 && !canAffordNow(dcost)){ syncEvtButtonsAfford(false); noMoneyTip(); return; }
     state.disasterOpen = null;
     evtMask.classList.remove('show');
     evtMask.classList.remove('disaster');
@@ -17214,7 +17199,7 @@ function chooseEvent(which){
   if (!ev){ state.eventOpen = null; evtMask.classList.remove('show', 'disaster'); updateUI(); return; }
   const opt = which === 0 ? ev.a : ev.b;
   const ecost = evtOptFishCost(opt);
-  if (ecost > 0 && !canAffordCredit(ecost)){ syncEvtButtonsCredit(false); debtCapTip(); return; }
+  if (ecost > 0 && !canAffordNow(ecost)){ syncEvtButtonsAfford(false); noMoneyTip(); return; }
   state.eventOpen = null;
   applyEff(opt.eff || {});
   evtMask.classList.remove('show');
@@ -17229,7 +17214,7 @@ function evtOptFishCost(opt){
   const f = opt && opt.eff ? Number(opt.eff.fish) : 0;
   return isFinite(f) && f < 0 ? Math.round(-f) : 0;
 }
-function syncEvtButtonsCredit(force){
+function syncEvtButtonsAfford(force){
   if (!evtA || !evtB) return;
   const isReward = state.rewardOpen !== null;
   let optA = null, optB = null;
@@ -17244,8 +17229,8 @@ function syncEvtButtonsCredit(force){
     return;
   }
   const costA = evtOptFishCost(optA), costB = optB ? evtOptFishCost(optB) : 0;
-  const poorA = !isReward && costA > 0 && !canAffordCredit(costA);
-  const poorB = !isReward && costB > 0 && !canAffordCredit(costB);
+  const poorA = !isReward && costA > 0 && !canAffordNow(costA);
+  const poorB = !isReward && costB > 0 && !canAffordNow(costB);
   const applyOne = function(btn, opt, poor){
     if (!btn || !opt) return;
     if (force || btn.dataset.rawReady !== '1'){
@@ -17257,7 +17242,7 @@ function syncEvtButtonsCredit(force){
     if (btn.disabled !== poor) btn.disabled = poor;
     const curB = btn.querySelector('b'), curI = btn.querySelector('i');
     const wantB = btn.dataset.rawB || '';
-    const wantI = poor ? ((btn.dataset.rawI || '') + ' · 欠款满不可超支') : (btn.dataset.rawI || '');
+    const wantI = poor ? ((btn.dataset.rawI || '') + ' · 钱不够') : (btn.dataset.rawI || '');
     if (curB && curB.textContent !== wantB) curB.textContent = wantB;
     if (curI && curI.textContent !== wantI) curI.textContent = wantI;
   };
@@ -17279,7 +17264,7 @@ function syncEvtButtonsCredit(force){
 function chooseBrokeEvent(){
   if (state.rewardOpen !== null || (state.eventOpen === null && state.disasterOpen === null)) return false;
   if (!evtMask.classList.contains('show')) return false;
-  syncEvtButtonsCredit(false);
+  syncEvtButtonsAfford(false);
   if ((evtA.style.display !== 'none' && !evtA.disabled) || (evtB.style.display !== 'none' && !evtB.disabled)) return false;
   if (state.disasterOpen !== null){
     const dev = DISASTER_EVENTS[state.disasterOpen];
@@ -17507,7 +17492,7 @@ function repairCheck(id){
   }
   if (state.ap <= 0){ r.code = 'ap'; r.short = '无行动点'; r.msg = '行动点用完了，睡一觉明天再修。'; return r; }
   if (state.energy < work){ r.code = 'energy'; r.short = '精力不足'; r.msg = '精力不足，修' + def.name + '需要 ' + work + ' 精力，先休息或吃饭。'; return r; }
-  if (!canAffordCredit(info.cost)){ r.code = 'fish'; r.short = '欠款已满'; r.msg = '欠款已达 5000💰 上限，先赚钱还债再修缮。'; return r; }
+  if (!canAffordNow(info.cost)){ r.code = 'fish'; r.short = '钱不够'; r.msg = '钱不够，先赚钱再修缮。'; return r; }
   r.ok = true;
   r.short = '修 ' + info.cost + '💰';
   r.msg = '钱 -' + info.cost + ' · 精力 -' + work + ' · 行动点 -1';
@@ -17526,7 +17511,7 @@ function repairAllCheck(hs){
   }
   if (state.ap < hs.count){ r.code = 'ap'; r.short = '分件修缮'; r.msg = '一键全修需 ' + hs.count + ' 点行动点（当前剩 ' + state.ap + ' 点），可分件修缮。'; return r; }
   if (state.energy < hs.work){ r.code = 'energy'; r.short = '精力不足'; r.msg = '全屋修缮共需 ' + hs.work + ' 精力（当前 ' + state.energy + '），精力不够或可分件修。'; return r; }
-  if (!canAffordCredit(hs.cost)){ r.code = 'fish'; r.short = '欠款已满'; r.msg = '欠款已达 5000💰 上限，先赚钱还债再修缮。'; return r; }
+  if (!canAffordNow(hs.cost)){ r.code = 'fish'; r.short = '钱不够'; r.msg = '钱不够，先赚钱再修缮。'; return r; }
   r.ok = true; r.short = '修 ' + hs.cost + '💰'; r.msg = '钱 -' + hs.cost + ' · 精力 -' + hs.work + ' · 行动点 -' + hs.count;
   return r;
 }
@@ -17546,7 +17531,7 @@ function repairAllHomeParts(){
 }
 function applyRepairAllHomePartsNow(hs){
   if (!hs || !state.homeDamage) { updateUI(); return; }
-  if (!canAffordCredit(hs.cost)){ debtCapTip(); updateUI(); save(); return; }
+  if (!canAffordNow(hs.cost)){ noMoneyTip(); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(hs.cost); econAdd('spend', hs.cost);
   state.energy = Math.max(0, state.energy - hs.work);
@@ -17579,7 +17564,7 @@ function repairHomePart(id){
 function applyRepairHomePartNow(id, c){
   if (!c || !state.homeDamage || state.homeDamage[id] == null) { updateUI(); return; }
   const def = c.def, info = c.info, work = c.work;
-  if (!canAffordCredit(info.cost)){ debtCapTip(); updateUI(); save(); return; }
+  if (!canAffordNow(info.cost)){ noMoneyTip(); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(info.cost);
   econAdd('spend', info.cost);
@@ -17611,7 +17596,7 @@ function refurbishCheck(){
   if (state.work){ r.code = 'work'; r.short = '下班再弄'; r.msg = '正在上班，下班领工资后再翻新小屋。'; return r; }
   if (state.ap <= 0){ r.code = 'ap'; r.short = '无行动点'; r.msg = '行动点用完了，睡一觉明天再翻新。'; return r; }
   if (state.energy < work){ r.code = 'energy'; r.short = '精力不足'; r.msg = '精力不足，翻新需要 ' + work + ' 精力，先休息一下。'; return r; }
-  if (!canAffordCredit(cost)){ r.code = 'fish'; r.short = '欠款已满'; r.msg = '欠款已达 5000💰 上限，先赚钱还债再翻新。'; return r; }
+  if (!canAffordNow(cost)){ r.code = 'fish'; r.short = '钱不够'; r.msg = '钱不够，先赚钱再翻新。'; return r; }
   r.ok = true; r.short = '翻新 ' + cost + '💰'; r.msg = '钱 -' + cost + ' · 精力 -' + work + ' · 行动点 -1，清除日常老化磨损';
   return r;
 }
@@ -17630,7 +17615,7 @@ function doRefurbishHome(){
 }
 function applyRefurbishHomeNow(){
   const cost = refurbishCost();
-  if (!canAffordCredit(cost)){ debtCapTip(); updateUI(); save(); return; }
+  if (!canAffordNow(cost)){ noMoneyTip(); updateUI(); save(); return; }
   spendMoney(cost); econAdd('spend', cost);
   state.energy = Math.max(0, state.energy - 8);
   spendAp(1, 20);
@@ -17653,7 +17638,7 @@ function homeCareCheck(){
   if (homeDamageSummary().count > 0){ r.code = 'damaged'; r.short = '先修缮'; r.msg = '小屋有损坏，先修缮再保养。'; return r; }
   if (state.homeCareDay === state.day){ r.code = 'cared'; r.short = '已保养'; r.msg = '今晚已保养，明早不会因天气损屋。'; return r; }
   if (state.ap <= 0){ r.code = 'ap'; r.short = '无行动点'; r.msg = '行动点用完了，睡一觉明天再保养。'; return r; }
-  if (!canAffordCredit(HOME_CARE_COST)){ r.code = 'fish'; r.short = '欠款已满'; r.msg = '欠款已达 5000💰 上限，先赚钱还债再保养。'; return r; }
+  if (!canAffordNow(HOME_CARE_COST)){ r.code = 'fish'; r.short = '钱不够'; r.msg = '钱不够，先赚钱再保养。'; return r; }
   r.ok = true; r.short = '🛡 保养 ' + HOME_CARE_COST + '💰'; r.msg = '花 ' + HOME_CARE_COST + '💰 + 1 行动点：修好日常老化磨损，今晚天气也不会损坏小屋。';
   return r;
 }
@@ -17683,8 +17668,7 @@ function openSick(){
   const info = illnessInfo();
   const care = state.illness.care || 'none';
   const cost = medCostNow(info), hCost = hospCostNow(info);
-  const cashAll = Math.floor(state.fish || 0) + Math.floor(Number(state.bankSave) || 0);
-  const poorMed = !canAffordCredit(cost), poorHosp = !canAffordCredit(hCost), shortMed = cashAll < cost, shortHosp = cashAll < hCost;
+  const poorMed = !canAffordNow(cost), poorHosp = !canAffordNow(hCost);
   document.getElementById('sickEmoji').textContent = info.emoji;
   document.getElementById('sickTitle').textContent = info.severe ? '重度虚脱 · 急需就医' : ('小禾得了' + info.name);
   document.getElementById('sickDesc').textContent = info.desc + (info.cause ? '（原因：' + info.cause + '）' : '');
@@ -17705,14 +17689,14 @@ function openSick(){
       buy.querySelector('b').textContent = '重症普通药无效';
       document.getElementById('medCost').textContent = '不能硬扛，必须去医院输液治疗';
       goH.classList.add('urgent');
-      document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 欠款已满不能去' : '🚑 立即去医院输液急救';
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限') : (shortHosp ? ('花 ' + hCost + '💰 · 可欠费当场好') : ('花 ' + hCost + '💰 · 当场康复'));
+      document.getElementById('goHospital').querySelector('b').textContent = '🚑 立即去医院输液急救';
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('钱不够（需 ' + hCost + '💰）') : ('花 ' + hCost + '💰 · 当场康复');
     } else {
       goH.classList.remove('urgent');
-      buy.querySelector('b').textContent = poorMed ? '欠款额度已满' : ('买' + info.med);
-      document.getElementById('medCost').textContent = poorMed ? ('欠款已达 ' + MAX_DEBT + '💰 上限，先赚钱还债') : (shortMed ? ('花 ' + cost + '💰（钱不够可欠费买药）') : ('花 ' + cost + '💰 · 吃药后睡觉康复'));
-      document.getElementById('goHospital').querySelector('b').textContent = poorHosp ? '🏥 欠款已满不能去' : '🏥 去医院输液治疗';
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已达 ' + MAX_DEBT + '💰 上限') : (shortHosp ? ('花 ' + hCost + '💰 · 可欠费当场好') : ('花 ' + hCost + '💰 · 直接康复'));
+      buy.querySelector('b').textContent = poorMed ? '钱不够买药' : ('买' + info.med);
+      document.getElementById('medCost').textContent = poorMed ? ('钱不够（需 ' + cost + '💰）') : ('花 ' + cost + '💰 · 吃药后睡觉康复');
+      document.getElementById('goHospital').querySelector('b').textContent = '🏥 去医院输液治疗';
+      document.getElementById('hospCostTxt').textContent = poorHosp ? ('钱不够（需 ' + hCost + '💰）') : ('花 ' + hCost + '💰 · 直接康复');
     }
     buy.disabled = poorMed || !!info.severe;
     goH.disabled = poorHosp;
@@ -17735,12 +17719,13 @@ function openSick(){
       buy.querySelector('b').textContent = '😴 下班后再睡觉静养';
       document.getElementById('medCost').textContent = '下班领薪后睡觉康复';
     } else if (!info.severe){
-      buy.querySelector('b').textContent = poorMed ? '欠款额度已满' : ('请假买药：' + info.med);
-      if (!poorMed) document.getElementById('medCost').textContent = workEnded ? ('花 ' + cost + '💰 · 先领薪下班') : ('花 ' + cost + '💰 · 请假无工资');
+      buy.querySelector('b').textContent = poorMed ? '钱不够买药' : ('请假买药：' + info.med);
+      document.getElementById('medCost').textContent = poorMed ? ('钱不够（需 ' + cost + '💰）') : (workEnded ? ('花 ' + cost + '💰 · 先领薪下班') : ('花 ' + cost + '💰 · 请假无工资'));
     }
     if (!poorHosp){
       document.getElementById('goHospital').querySelector('b').textContent = info.severe ? '🚑 请假去医院急救' : '🏥 请假去医院治疗';
-      document.getElementById('hospCostTxt').textContent = poorHosp ? ('欠款已满 ' + MAX_DEBT + '💰') : (workEnded ? ('花 ' + hCost + '💰 · 领薪后直接好') : ('花 ' + hCost + '💰 · 当场好·无班薪'));
+      if (poorHosp) document.getElementById('hospCostTxt').textContent = '钱不够（需 ' + hCost + '💰）';
+      else document.getElementById('hospCostTxt').textContent = workEnded ? ('花 ' + hCost + '💰 · 领薪后直接好') : ('花 ' + hCost + '💰 · 当场好·无班薪');
     }
     if (skM){ skM.querySelector('b').textContent = '暂不治疗 · 继续上班'; skM.querySelector('i').textContent = '先观察 · 不治易加重'; }
   } else if (skM){
@@ -17810,7 +17795,7 @@ function medCareStart(){
   }
   if (info.severe){ say('重度虚脱普通药没用，快去医院输液治疗！', 3200); return false; }
   const cost = medCostNow(info);
-  if (!canAffordCredit(cost)){ debtCapTip(); return false; }
+  if (!canAffordNow(cost)){ noMoneyTip(); return false; }
   leaveWorkForTreatment();
   const spot = findStandNear(EAT_SPOT[0], EAT_SPOT[1]);
   closeSick();
@@ -17828,7 +17813,7 @@ function hospitalCareStart(){
   if (state.busy){ say('小禾正在忙手头的事，稍等再去医院', 2600); return false; }
   if (!state.illness) return false;
   const info = illnessInfo(), cost = hospCostNow(info);
-  if (!canAffordCredit(cost)){ debtCapTip(); return false; }
+  if (!canAffordNow(cost)){ noMoneyTip(); return false; }
   leaveWorkForTreatment();
   const doorTarget = findStandNear(7.6, 1.8);
   closeSick();
@@ -17845,7 +17830,7 @@ function applyMedCareResult(d){
   if (!state.illness){ updateUI(); save(); return; }
   const paid = spendMoney(cost);
   if (paid < cost){
-    say('欠款已达 5000💰 上限，先赚钱还债再买药', 3000);
+    say('钱不够了，先赚钱再买药', 3000);
     updateUI(); save();
     return;
   }
@@ -17867,7 +17852,7 @@ function applyHospitalCareResult(d){
   const cost = d.cost || 0;
   const paid = spendMoney(cost);
   if (paid < cost){
-    say('欠款已达 5000💰 上限，需先还债再治疗', 3000);
+    say('钱不够了，先赚钱再治疗', 3000);
     updateUI(); save();
     return;
   }
@@ -18104,8 +18089,8 @@ function renderVillaSection(){
     if (state.actSession && state.actSession.kind === 'villaUp'){
       jSetBtn(btn, true, '豪华改造施工中…');
     } else {
-      const canPay = canAffordCredit(nx.cost);
-      jSetBtn(btn, !!state.busy || !canPay, !canPay ? ('欠款已满 ' + MAX_DEBT + '💰') : (state.work ? ('上班中 · 下班再开工（' + nx.cost + '💰）') : ('开工 · ' + nx.cost + ' 💰')));
+      const canPay = canAffordNow(nx.cost);
+      jSetBtn(btn, !!state.busy || !canPay, !canPay ? ('钱不够（需 ' + nx.cost + '💰）') : (state.work ? ('上班中 · 下班再开工（' + nx.cost + '💰）') : ('开工 · ' + nx.cost + ' 💰')));
     }
   } else {
     jSetTxt(nameEl, '豪华改造全部完工「理想家宅」');
@@ -18144,10 +18129,10 @@ function renderVillaBanquet(){
   VILLA_BANQUETS.forEach(function(b, i){
     const btn = btns[i];
     if (!btn) return;
-    const canPayB = canAffordCredit(b.cost);
+    const canPayB = canAffordNow(b.cost);
     const dis = done || !canPayB;
     if (btn.disabled !== dis) btn.disabled = dis;
-    const bTip = done ? '今天已经举办过宴会，明早可再办' : (!canPayB ? ('欠款已满 ' + MAX_DEBT + '💰，先赚钱还债') : ('举办' + b.name + ' · 花 ' + b.cost + ' 💰'));
+    const bTip = done ? '今天已经举办过宴会，明早可再办' : (!canPayB ? ('钱不够（需 ' + b.cost + '💰）') : ('举办' + b.name + ' · 花 ' + b.cost + ' 💰'));
     if (btn.title !== bTip) btn.title = bTip;
   });
 }
@@ -18177,7 +18162,7 @@ function upgradeVilla(){
   if (state.work){ say(Date.now() >= state.work.end ? '小禾已下班，先点下班领工资，再回来改造。' : '小禾还在上班，下班领工资后才能回家施工改造。', 3200); return false; }
   if (!villaUnlocked()) return false;
   const nx = villaNext();
-  if (!nx || !canAffordCredit(nx.cost)){ if (nx) debtCapTip(); return false; }
+  if (!nx || !canAffordNow(nx.cost)){ if (nx) noMoneyTip(); return false; }
   if (typeof closePopCards === 'function') closePopCards('');
   if (typeof journalMask !== 'undefined' && journalMask) journalMask.classList.remove('show');
   if (viewFloor !== 0) switchSceneFloor(0, true);
@@ -18192,7 +18177,7 @@ function upgradeVilla(){
 }
 function applyVillaUpNow(){
   const nx = villaNext();
-  if (!nx || !canAffordCredit(nx.cost)){ debtCapTip(); updateUI(); save(); return; }
+  if (!nx || !canAffordNow(nx.cost)){ noMoneyTip(); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(nx.cost);
   econAdd('spend', nx.cost);
@@ -18213,7 +18198,7 @@ function holdVillaBanquet(i){
   if (state.work){ say('小禾还在上班，下班回来再办家庭宴会。', 3000); return false; }
   if (state.villaBanquetDay === state.day){ say('今天的家庭宴会已经办过啦，明早再来。', 2600); return false; }
   const b = VILLA_BANQUETS[i];
-  if (!b || !canAffordCredit(b.cost)){ if (b) debtCapTip(); return false; }
+  if (!b || !canAffordNow(b.cost)){ if (b) noMoneyTip(); return false; }
   spendMoney(b.cost);
   econAdd('spend', b.cost);
   state.villaBanquetDay = state.day;
@@ -18236,7 +18221,7 @@ function upgradeHome(){
   if (state.phase !== 'play' || state.busy || state.asleep) return false;
   if (state.work){ say(Date.now() >= state.work.end ? '小禾已下班，先点下班领工资，再回来扩建。' : '小禾还在上班，下班领工资后才能回家扩建。', 3200); return false; }
   const nx = homeNext();
-  if (!nx || !canUpgradeHome()){ if (nx && !canAffordCredit(nx.cost)) debtCapTip(); return false; }
+  if (!nx || !canUpgradeHome()){ if (nx && !canAffordNow(nx.cost)) noMoneyTip(); return false; }
   const ci = careerInfo();
   if (state.level < nx.reqLevel || ci.tier < nx.reqCareer) return false;
   const unlockVf = [2,3,4].filter(function(vf){ return UPPER_FLOOR_INFO[vf] && UPPER_FLOOR_INFO[vf].lvReq === nx.lv; })[0] || 0;
@@ -18256,7 +18241,7 @@ function upgradeHome(){
 function applyHomeUpNow(data){
   const nx = homeNext();
   if (!nx || !data || nx.lv !== data.lv){ updateUI(); save(); return; }
-  if (!canAffordCredit(nx.cost)){ debtCapTip(); updateUI(); save(); return; }
+  if (!canAffordNow(nx.cost)){ noMoneyTip(); updateUI(); save(); return; }
   captureSceneSnapshot();
   spendMoney(nx.cost);
   econAdd('spend', nx.cost);
@@ -18799,11 +18784,11 @@ function openVisitor(idx){
   document.getElementById('visitTitle').textContent = v.title;
   document.getElementById('visitDesc').textContent = v.desc;
   const aBtn = document.getElementById('visitA'), bBtn = document.getElementById('visitB');
-  const poorA = visitCashCost(v.a) > creditAvail(), poorB = visitCashCost(v.b) > creditAvail();
+  const poorA = visitCashCost(v.a) > cashHaveNow(), poorB = visitCashCost(v.b) > cashHaveNow();
   aBtn.disabled = poorA;
-  aBtn.innerHTML = '<b>' + v.a.label + '</b><i>' + (poorA ? '欠款已满上限' : v.a.tip) + '</i>';
+  aBtn.innerHTML = '<b>' + v.a.label + '</b><i>' + (poorA ? '钱不够' : v.a.tip) + '</i>';
   bBtn.disabled = poorB;
-  bBtn.innerHTML = '<b>' + v.b.label + '</b><i>' + (poorB ? '欠款已满上限' : v.b.tip) + '</i>';
+  bBtn.innerHTML = '<b>' + v.b.label + '</b><i>' + (poorB ? '钱不够' : v.b.tip) + '</i>';
   showMaskSmooth(visitMask);
   screenFlash('flash-warm');
   wfxAction('open');
@@ -18816,7 +18801,7 @@ function chooseVisit(which){
   const v = VISITORS[visitCur];
   if (!v) return false;
   const opt = which === 0 ? v.a : v.b;
-  if (visitCashCost(opt) > creditAvail()){ debtCapTip(); return false; }
+  if (visitCashCost(opt) > cashHaveNow()){ noMoneyTip(); return false; }
   visitCur = -1;
   visitMask.classList.remove('show');
   const vTotalPay = visitCashCost(opt);
@@ -19184,7 +19169,7 @@ function itemMaintain(id, mode){
   if (state.work){ say('小禾正在上班，下班回来再修吧。'); return; }
   if (!isNew && itemDurOf(id) >= 80){ say('还不到八成旧，先不用修'); return; }
   if (!isNew && itemFixCountOf(id) >= ITEM_MAX_FIX){ say(it.name + ' 已经修满 5 次了，零件老化只能换新', 3000); return; }
-  if (!canAffordCredit(cost)){ debtCapTip(); return; }
+  if (!canAffordNow(cost)){ noMoneyTip(); return; }
   if (typeof closePopCards === 'function') closePopCards('');
   if (viewFloor !== 0) switchSceneFloor(0, true);
   const ref = itemFixSpotOf(it);
@@ -19324,7 +19309,7 @@ function renderItemFixSec(){
     const bfDisp = maxed ? 'none' : '', bnDisp = maxed ? '' : 'none';
     if (bf.style.display !== bfDisp) bf.style.display = bfDisp;
     if (bn.style.display !== bnDisp) bn.style.display = bnDisp;
-    const fCanPay = canAffordCredit(fc), nCanPay = canAffordCredit(nc);
+    const fCanPay = canAffordNow(fc), nCanPay = canAffordNow(nc);
     if (bf.disabled !== (maxed || !fCanPay)) bf.disabled = maxed || !fCanPay;
     if (bn.disabled !== !nCanPay) bn.disabled = !nCanPay;
     const bfT = maxed ? '已修满 5 次不能再修，请点右侧换新' : ('花 ' + fc + ' 钱修理，耐久恢复到 80%（已修 ' + fcnt + '/5 次，最多修 5 次）');
@@ -19352,7 +19337,7 @@ function renderShop(){
     row.appendChild(ic); row.appendChild(info);
     const btn = document.createElement('button');
     const isDecor = it.type === 'decor';
-    if (!owned){ btn.textContent = it.price + ' 💰'; btn.className = 'sbuy'; btn.disabled = !canAffordCredit(it.price); }
+    if (!owned){ btn.textContent = it.price + ' 💰'; btn.className = 'sbuy'; btn.disabled = !canAffordNow(it.price); }
     else if (isDecor){ btn.textContent = '已布置'; btn.className = 'soff'; btn.disabled = true; }
     else if (worn){ btn.textContent = '脱下'; btn.className = 'soff'; }
     else { btn.textContent = '穿戴'; btn.className = 'son'; }
@@ -19382,7 +19367,7 @@ function syncShopRows(){
     if (!it || !btn) return false;
     const owned = !!state.owned[it.id], worn = !!state.worn[it.id], isDecor = it.type === 'decor';
     let txt = '', cls = '', dis = false;
-    if (!owned){ txt = it.price + ' 💰'; cls = 'sbuy'; dis = !canAffordCredit(it.price); }
+    if (!owned){ txt = it.price + ' 💰'; cls = 'sbuy'; dis = !canAffordNow(it.price); }
     else if (isDecor){ txt = '已布置'; cls = 'soff'; dis = true; }
     else if (worn){ txt = '脱下'; cls = 'soff'; }
     else { txt = '穿戴'; cls = 'son'; }
@@ -19407,7 +19392,7 @@ function shopAction(id, srcBtn){
     return;
   }
   if (!state.owned[id]){
-    if (!canAffordCredit(it.price)){ debtCapTip(); return; }
+    if (!canAffordNow(it.price)){ noMoneyTip(); return; }
     spendMoney(it.price);
     econAdd('spend', it.price);
     state.owned[id] = true;
