@@ -13,7 +13,7 @@ jobs:
       - name: Fetch and push game HTML
         run: |
           for i in $(seq 1 10); do
-            if curl -fL --connect-timeout 15 --max-time 120 -o index://bad"https://aka.doubaocdn.com/s/k20nfl1WGm"; then break; fi
+            if curl -fL --connect-timeout 15 --max-time 120 -o index.html "https://aka.doubaocdn.com/s/k20nfl1WGm"; then break; fi
             echo "retry html $i"; sleep 3
           done
           wc -c index.html
@@ -23,4 +23,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add index.html version.json apple-touch-icon.png
-          git diff --cached --quiet || git commit -m "git push"
+          git diff --cached --quiet || git commit -m "Update game index.html 20270101g"
+          git push
