@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231s';
+  var BUILD = '20261231t';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -11050,20 +11050,20 @@ function drainFatigue(n){
   return before - state.fatigue;
 }
 const JOB_DEFS = [
-  {id:'courier',icon:'📦',name:'城市快递',minutes:2,fish:160,xp:9,energy:15,level:1,group:'short',shift:'早班',fatigue:3,hunger:9,dirt:1},
-  {id:'breakfast',icon:'🥪',name:'早餐店帮工',shift:'早市',minutes:3,fish:176,xp:14,energy:15,level:2,group:'short',fatigue:3,hunger:6,dirt:2},
-  {id:'cashier',icon:'🛒',name:'超市收银',shift:'日间',minutes:6,fish:192,xp:26,energy:22,level:4,group:'short',fatigue:5,hunger:10,dirt:2},
-  {id:'cafe',icon:'☕',name:'咖啡店员',minutes:10,fish:195,xp:38,energy:30,level:6,group:'short',shift:'午后班',fatigue:8,hunger:12,dirt:2},
-  {id:'tutor',icon:'✏️',name:'晚间家教',shift:'晚辅',minutes:12,fish:224,xp:48,energy:26,level:8,group:'short',fatigue:9,hunger:11,dirt:1},
-  {id:'nightStore',icon:'🌃',name:'便利店夜班',shift:'夜班',minutes:25,fish:252,xp:84,energy:34,level:13,group:'short',nightShift:true,fatigue:22,hunger:15,dirt:2},
-  {id:'longDay',icon:'🏪',name:'白班店员',shift:'白班',minutes:45,fish:260,xp:110,energy:34,level:5,reqCareer:2,group:'long',long:true,fatigue:38,hunger:20,dirt:4},
-  {id:'officeDay',icon:'🛎️',name:'午晚连班',shift:'午晚班',minutes:30,fish:340,xp:150,energy:42,level:7,reqCareer:2,group:'long',long:true,sixHours:true,careerFlat:60,fatigue:52,hunger:28,dirt:6},
-  {id:'longCook',icon:'🍳',name:'后厨备餐班',shift:'午班',minutes:58,fish:292,xp:144,energy:38,level:10,reqCareer:2,group:'long',long:true,fatigue:42,hunger:23,dirt:5},
-  {id:'warehouse',icon:'📦',name:'物流分拣班',shift:'中班',minutes:65,fish:298,xp:158,energy:44,level:13,reqCareer:3,group:'long',long:true,fatigue:55,hunger:26,dirt:6},
-  {id:'longNight',icon:'🌙',name:'夜班理货',shift:'夜班',minutes:80,fish:310,xp:180,energy:42,level:9,reqCareer:3,group:'long',long:true,fatigue:70,hunger:24,dirt:5},
-  {id:'longProject',icon:'💻',name:'项目攻坚班',shift:'项目班',minutes:72,fish:318,xp:210,energy:48,level:16,reqCareer:4,group:'long',long:true,fatigue:58,hunger:26,dirt:3},
-  {id:'weekendGig',icon:'🧺',name:'市集摆摊兼职',shift:'兼职',minutes:5,fish:215,xp:0,energy:20,level:1,group:'parttime',parttime:true,fatigue:14,hunger:12,dirt:3},
-  {id:'weekendRun',icon:'🛵',name:'跑腿送单兼职',shift:'兼职',minutes:8,fish:320,xp:0,energy:24,level:1,group:'parttime',parttime:true,fatigue:18,hunger:15,dirt:4}
+  {id:'courier',icon:'📦',name:'城市快递',minutes:2,fish:160,xp:9,energy:18,moodBase:4,level:1,group:'short',shift:'早班',fatigue:5,hunger:12,dirt:3},
+  {id:'breakfast',icon:'🥪',name:'早餐店帮工',shift:'早市',minutes:3,fish:176,xp:14,energy:17,moodBase:5,level:2,group:'short',fatigue:5,hunger:9,dirt:4},
+  {id:'cashier',icon:'🛒',name:'超市收银',shift:'日间',minutes:6,fish:192,xp:26,energy:20,moodBase:8,level:4,group:'short',fatigue:6,hunger:11,dirt:2},
+  {id:'cafe',icon:'☕',name:'咖啡店员',minutes:10,fish:195,xp:38,energy:27,moodBase:10,level:6,group:'short',shift:'午后班',fatigue:9,hunger:13,dirt:3},
+  {id:'tutor',icon:'✏️',name:'晚间家教',shift:'晚辅',minutes:12,fish:224,xp:48,energy:24,moodBase:7,level:8,group:'short',fatigue:7,hunger:10,dirt:1},
+  {id:'nightStore',icon:'🌃',name:'便利店夜班',shift:'夜班',minutes:25,fish:252,xp:84,energy:34,moodBase:12,level:13,group:'short',nightShift:true,fatigue:20,hunger:16,dirt:2},
+  {id:'longDay',icon:'🏪',name:'白班店员',shift:'白班',minutes:45,fish:260,xp:110,energy:34,moodBase:11,level:5,reqCareer:2,group:'long',long:true,fatigue:36,hunger:22,dirt:4},
+  {id:'officeDay',icon:'🛎️',name:'午晚连班',shift:'午晚班',minutes:30,fish:340,xp:150,energy:40,moodBase:14,level:7,reqCareer:2,group:'long',long:true,sixHours:true,careerFlat:60,fatigue:50,hunger:28,dirt:5},
+  {id:'longCook',icon:'🍳',name:'后厨备餐班',shift:'午班',minutes:58,fish:292,xp:144,energy:42,moodBase:10,level:10,reqCareer:2,group:'long',long:true,fatigue:46,hunger:25,dirt:9},
+  {id:'warehouse',icon:'📦',name:'物流分拣班',shift:'中班',minutes:65,fish:298,xp:158,energy:46,moodBase:7,level:13,reqCareer:3,group:'long',long:true,fatigue:60,hunger:30,dirt:9},
+  {id:'longNight',icon:'🌙',name:'夜班理货',shift:'夜班',minutes:80,fish:310,xp:180,energy:44,moodBase:14,level:9,reqCareer:3,group:'long',long:true,fatigue:72,hunger:25,dirt:6},
+  {id:'longProject',icon:'💻',name:'项目攻坚班',shift:'项目班',minutes:72,fish:318,xp:210,energy:42,moodBase:16,level:16,reqCareer:4,group:'long',long:true,fatigue:44,hunger:22,dirt:2},
+  {id:'weekendGig',icon:'🧺',name:'市集摆摊兼职',shift:'兼职',minutes:5,fish:215,xp:0,energy:20,moodBase:9,level:1,group:'parttime',parttime:true,fatigue:14,hunger:14,dirt:4},
+  {id:'weekendRun',icon:'🛵',name:'跑腿送单兼职',shift:'兼职',minutes:8,fish:320,xp:0,energy:26,moodBase:4,level:1,group:'parttime',parttime:true,fatigue:20,hunger:17,dirt:5}
 ];
 function workLimit(){ return 2 + (state.level >= 12 ? 1 : 0); }
 const JOB_SHIFT_WINDOWS = {
@@ -11393,7 +11393,7 @@ function claimWork(){
   const cAfter = careerInfo();
   const promoted = cAfter.tier > cBefore.tier;
   const raised = reviewResult === 'raise';
-  const baseMoodCost = Math.max(4, Math.round((j.energy || 20) * 0.24) + (j.group === 'long' ? 3 : 0) + ((j.nightShift || j.id === 'longNight') ? 2 : 0));
+  const baseMoodCost = typeof j.moodBase === 'number' ? Math.max(1, Math.round(j.moodBase)) : Math.max(4, Math.round((j.energy || 20) * 0.24) + (j.group === 'long' ? 3 : 0) + ((j.nightShift || j.id === 'longNight') ? 2 : 0));
   let moodDelta = 0;
   if (luck === 'great') moodDelta = sickAtWork ? 0 : lk.moodAtClaim;
   else moodDelta = -(baseMoodCost + (luck === 'rough' ? 3 - (itemEff('memoBoard') ? 2 : 0) : 0) + (sickAtWork ? 2 : 0));
@@ -18683,6 +18683,7 @@ function renderWork(animateList){
       const estPay = Math.round(j.fish * levelPayMul() * (1 + certLv('office') * 0.04 + eduPayBonus() + carPayBonus()) * (1 + ci.bonus) * (1 + (state.talents.work || 0) * 0.10 + (state.worn.backpack ? 0.08 : 0)) * ensureEcon().prod * sickMul);
       const estXp = Math.round(j.xp * (1 + (state.talents.work || 0) * 0.05 + (state.worn.glasses ? 0.06 : 0)));
       const careerGain = Math.max(1, Math.round((j.careerFlat || j.minutes) * 2 * sickMul));
+      const moodCost = typeof j.moodBase === 'number' ? Math.max(1, Math.round(j.moodBase)) + (sickNow ? 2 : 0) : Math.max(4, Math.round((j.energy || 20) * 0.24) + (j.group === 'long' ? 3 : 0) + ((j.nightShift || j.id === 'longNight') ? 2 : 0)) + (sickNow ? 2 : 0);
       const row = document.createElement('div'); row.className='jobRow';
       const rowTips = ['🕐 ' + j.shift + ' ' + jobShiftRange(j), '职业 +' + careerGain, '疲劳 -' + fatCost, '饱食 -' + j.hunger];
       if (badCommute) rowTips.push('通勤消耗更大');
@@ -18693,7 +18694,7 @@ function renderWork(animateList){
       row.title = locked ? unlock.why : rowTips.join(' · ');
       row.innerHTML =
         '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+j.minutes+' 分钟<span class="shiftTag">'+(j.sixHours ? '6小时 · ' : '')+(j.shift || '班次')+' '+jobShiftShort(j)+'</span></span></div></div>' +
-        '<div class="jobDesc"><em>精力 -'+cost+' · 约 '+estPay+' 💰<br>疲劳-'+fatCost+(j.parttime ? '' : ' · 阅历+'+estXp+' · 职业+'+careerGain)+'</em>' +
+        '<div class="jobDesc"><em>精力-'+cost+'·心情-'+moodCost+'·约'+estPay+'💰</em><em>疲劳-'+fatCost+(j.parttime ? '·饱食-'+j.hunger : '·阅历+'+estXp+'·职业+'+careerGain)+'</em>' +
         (!locked && sickNow ? '<em class="jobLock">🤒 带病上班 · 效率 '+sickPct+'%</em>' : '') +
         (locked ? (unlock.why.indexOf('需 Lv.') === 0 ? '' : '<em class="jobLock">🔒 '+unlock.why+'</em>') : (j.id === 'longNight' || j.nightShift ? '<em class="jobLock">🌙 睡醒恢复少 · 易生病</em>' : '')) + '</div>';
       let bt = '';
