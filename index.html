@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270101d';
+  var BUILD = '20270101e';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -7677,7 +7677,7 @@ function switchSceneFloor(target, silent){
   if (target === viewFloor) return true;
   if (!silent){
     if (state.phase !== 'play' || state.busy || state.asleep || isBlocked()) return false;
-    if (target !== 0 && state.work && Date.now() < state.work.end){ say('小禾还在上班，回来再去看看。', 2200); return false; }
+    if (target !== 0 && state.work && workNowMin() < workEndMin()){ say('小禾还在上班，回来再去看看。', 2200); return false; }
   }
   if (!floorUnlocked(target)){
     const info = UPPER_FLOOR_INFO[target];
@@ -9088,7 +9088,7 @@ function drawUpperFloorView(now, dt){
   updateCat(now, Math.min(0.05, dt || 0.016));
   updateCozyIdle(now);
 
-  const workOnShift = !!state.work && Date.now() < state.work.end;
+  const workOnShift = !!state.work && workNowMin() < workEndMin();
   const showCatHome = !workOnShift || state.asleep || state.busy;
   let catSort = Infinity, catDrawn = false;
   if (showCatHome){
@@ -11974,6 +11974,23 @@ const JOB_SHIFT_WINDOWS = {
   warehouse:[14*60, 21*60 + 30], longNight:[19*60, 22*60 + 30], longProject:[9*60, 19*60],
   weekendGig:[9*60, 21*60], weekendRun:[10*60, 22*60]
 };
+function gameAbsMin(){
+  return (Math.max(1, Number(state.day) || 1) * 1440) + currentClockMinutes();
+}
+function gameWorkDurMin(j){
+  if (!j) return 60;
+  if (j.nightShift || j.id === 'longNight') return 110;
+  if (j.group === 'long' || j.long) return Math.round(j.minutes * 4.5);
+  return Math.max(50, Math.min(190, Math.round(j.minutes * 15)));
+}
+function workNowMin(){ return currentClockMinutes(); }
+function workEndMin(){ return (state.work && isFinite(Number(state.work.end))) ? Number(state.work.end) : 0; }
+function workLeftMin(){ return state.work ? Math.max(0, Math.round(workEndMin() - workNowMin())) : 0; }
+function fmtGameMinutes(mins){
+  const m = Math.max(0, Math.round(Number(mins) || 0));
+  const h = Math.floor(m / 60), r = m % 60;
+  return h > 0 ? (h + '小时' + (r ? r + '分' : '')) : (m + '分钟');
+}
 function jobShiftWindow(j){
   const arr = JOB_SHIFT_WINDOWS[j && j.id] || [8*60, 23*60];
   return { start:arr[0], end:arr[1] };
@@ -12120,7 +12137,7 @@ function illnessRiskBase(o){
 }
 function illnessRisk(o){ return illnessRiskBase(o) * (itemEff('vitaminC') ? 0.8 : 1); }
 function lifeStatus(){
-  const d = Date.now();
+  const d = workNowMin();
   const working = !!state.work && d < state.work.end;
   const ready = !!state.work && d >= state.work.end;
   const count = (state.workDay === state.day) ? (state.workCount || 0) : 0;
@@ -12201,7 +12218,7 @@ function startWork(id){
   state.energy -= energyCost;
   const fatCost = workFatigueCost(j) + commuteExtraFat(badCommute) + sickFat;
   drainFatigue(fatCost);
-  const duration = j.minutes * 60000 * (state.worn.workBadge ? 0.88 : 1) * sickDurMul;
+  const durGame = Math.max(20, Math.round(gameWorkDurMin(j) * (state.worn.workBadge ? 0.88 : 1) * sickDurMul));
   const excellent = luck === 'great';
   const c0 = careerInfo();
   let fish = j.fish * levelPayMul() * (1 + certLv('office') * 0.04 + eduPayBonus() + carPayBonus());
@@ -12216,19 +12233,20 @@ function startWork(id){
     moodHit = (sickNow ? 7 : 5) - (itemEff('memoBoard') ? 2 : 0);
     state.mood = Math.max(0, state.mood - moodHit);
   }
-  const now = Date.now();
+  const startM = currentClockMinutes();
   catPinHere(500);
-  const durMs = Math.round(duration);
-  // 上班期间可能有人撬门：第一次上班必遇一次，之后约五成，连续两班没遇到则下一班必遇
+  const endM = Math.min(22 * 60 + 50, startM + durGame);
+  const realDurMin = Math.max(15, endM - startM);
+  // 上班期间可能有人撬门：按游戏内时钟到达对应时刻触发
   const willRaid = state.totalJobs === 0 || Math.random() < 0.70 || (state.raidDry || 0) >= 1;
   let raid = null;
   if (willRaid){
-    raid = { at: now + Math.round(durMs * (0.28 + Math.random() * 0.34)), resolved:false, outcome:'' };
+    raid = { at: startM + Math.round(realDurMin * (0.28 + Math.random() * 0.34)), resolved:false, outcome:'' };
     state.raidDry = 0;
   } else {
     state.raidDry = Math.min(9, (state.raidDry || 0) + 1);
   }
-  state.work = {id:id,start:now,end:now+durMs,fish:Math.round(fish),xp:xp,careerXp:careerGain,excellent:excellent,
+  state.work = {id:id,start:startM,end:endM,gameDur:realDurMin,fish:Math.round(fish),xp:xp,careerXp:careerGain,excellent:excellent,
     luck:luck,sickWork:sickNow,sickMul:sickMul,moodHit:moodHit,fatigue:fatCost,raid:raid};
   state.workDay = state.day; state.workCount++;
   wfxAction('workStart');
@@ -12253,7 +12271,7 @@ function earlyLeaveWork(){
   return true;
 }
 function claimWork(){
-  if (!state.work || state.phase !== 'play' || state.busy || state.asleep || Date.now() < state.work.end) return false;
+  if (!state.work || state.phase !== 'play' || state.busy || state.asleep || workNowMin() < workEndMin()) return false;
   const j = JOB_DEFS.find(function(x){return x.id===state.work.id;});
   const w = state.work;
   if (!j){ state.work = null; renderWork(); updateUI(); save(); return false; }
@@ -12305,7 +12323,7 @@ function claimWork(){
   if (j.id === 'longNight' || j.nightShift) state.lastNightShiftDay = state.day;
   state.work = null;
   // 下班后走 30 分钟通勤回家，再进入午餐/晚餐或晚间生活
-  advanceClockTo(Math.min(23 * 60, jw.end + 30));
+  advanceClockTo(Math.min(23 * 60, currentClockMinutes() + 30));
   catPinHere(500);
   const tiredTip = fatigueTooLow() ? ' · 该休息了' : '';
   let workNote = '';
@@ -12962,7 +12980,7 @@ function load(rawArg){
     s.raidDry = num(s.raidDry, 0, 9, 0);
     s.lastVisitor = -1;
     if (typeof d.lastVisitor === 'number' && isFinite(d.lastVisitor)) s.lastVisitor = num(d.lastVisitor, -1, 5, -1);
-    if (typeof d.nextVisitAt === 'number' && isFinite(d.nextVisitAt) && d.nextVisitAt > 0 && d.nextVisitAt < Date.now() + 86400000) s.nextVisitAt = d.nextVisitAt;
+    if (typeof d.nextVisitAt === 'number' && isFinite(d.nextVisitAt) && d.nextVisitAt > 0 && d.nextVisitAt < 1000000) s.nextVisitAt = d.nextVisitAt;
     if (d.talents && typeof d.talents === 'object'){
       TALENT_DEFS.forEach(function(t){ s.talents[t.id] = num(d.talents[t.id], 0, 3, 0); });
     }
@@ -12976,17 +12994,27 @@ function load(rawArg){
       }
       const start = Number(d.work.start), end = Number(d.work.end);
       if (job && isFinite(start) && isFinite(end)){
-        const maxDur = job.minutes * 60000 * 1.5;
-        const dur = end - start;
-        if (dur >= 1000 && dur <= maxDur){
-          const nowT = Date.now();
-          let wEnd = Math.min(end, nowT + maxDur);
-          let wStart = Math.min(start, nowT);
-          if (wEnd - wStart > maxDur) wStart = wEnd - maxDur;
-          if (wEnd <= wStart) wEnd = wStart + 1000;
+        const isGameClockFmt = (start >= 420 && end <= 1440 && end - start >= 5);
+        let wStart, wEnd;
+        if (isGameClockFmt){
+          wStart = Math.max(420, Math.min(1415, Math.round(start)));
+          wEnd = Math.max(wStart + 5, Math.min(1430, Math.round(end)));
+        } else if (end > start && end - start >= 1000){
+          const baseC = num(d.clockMin, 420, 1380, 420);
+          const baseM = Math.max(420, Math.min(1370, Math.round(baseC)));
+          wStart = baseM;
+          wEnd = Math.min(1430, wStart + Math.max(20, gameWorkDurMin(job)));
+        } else {
+          wStart = 0; wEnd = 0;
+        }
+        if (wEnd > wStart){
           let raid = null;
+          const durW = wEnd - wStart;
           if (d.work.raid && typeof d.work.raid === 'object' && isFinite(Number(d.work.raid.at))){
-            const raAt = Math.max(wStart + 500, Math.min(wEnd - 500, Number(d.work.raid.at)));
+            let raRaw = Number(d.work.raid.at);
+            const raAt = (raRaw >= 420 && raRaw <= 1440)
+              ? Math.max(wStart + 1, Math.min(wEnd - 1, Math.round(raRaw)))
+              : Math.round(wStart + durW * 0.4);
             raid = {
               at: raAt,
               resolved: !!d.work.raid.resolved,
@@ -12994,7 +13022,7 @@ function load(rawArg){
             };
           }
           s.work = {
-            id: job.id, start: wStart, end: wEnd,
+            id: job.id, start: wStart, end: wEnd, gameDur: durW,
             fish: num(d.work.fish, 0, 1e13, 0),
             xp: num(d.work.xp, 0, 100000, 0),
             careerXp: num(d.work.careerXp, 0, 1000000, 0),
@@ -16804,7 +16832,7 @@ const WORK_NO_HOME_ACTS = { install:1, homeUp:1, villaUp:1, homeAllFix:1, homePa
 function startActSession(cfg){
   if (!cfg || !cfg.kind) return null;
   if (state.work && WORK_NO_HOME_ACTS[cfg.kind]){
-    say(Date.now() >= state.work.end ? '小禾已下班，先点「下班」领工资再弄这些。' : '小禾还在上班，先下班领工资再回家弄（可提前下班）。', 3200);
+    say(workNowMin() >= workEndMin() ? '小禾已下班，先点「下班」领工资再弄这些。' : '小禾还在上班，先下班领工资再回家弄（可提前下班）。', 3200);
     return null;
   }
   const now = performance.now();
@@ -17537,7 +17565,7 @@ function doAction(act){
   if (viewFloor !== 0 && act !== 'play' && !(act === 'sleep' && viewFloor === 2)) switchSceneFloor(0, true);
   if (act === 'work'){ if (state.illness && illnessInfo().severe){ openSick(); say('重度虚脱不能上班，需要先去医院输液治疗！', 3400); return true; } openWork(); return true; }
   if (act === 'sleep'){ doSleep(); return true; }
-  if (state.work){ say(state.work.end <= Date.now() ? '小禾已下班，先领工资。' : '小禾正在上班。'); return false; }
+  if (state.work){ say(workEndMin() <= workNowMin() ? '小禾已下班，先领工资。' : '小禾正在上班。'); return false; }
   if (state.ap <= 0){ say('行动点用完了，点「睡觉」到明天。'); return false; }
   if (state.illness && SICK_REST_ACTS[act]){ say(SICK_REST_ACTS[act] + '，先养病。', 2800); return false; }
   if (act !== 'feed' && act !== 'play' && act !== 'wash') return false;
@@ -17640,7 +17668,7 @@ function applyDailyActResult(kind, d){
 function doSleep(){
   if (state.busy || state.asleep || isBlocked()) return;
   if (state.work){
-    const doneW = Date.now() >= state.work.end;
+    const doneW = workNowMin() >= workEndMin();
     say(doneW ? '小禾已下班，先领工资再睡觉。' : '小禾还在上班，可等下班或提前下班。', 3000);
     return;
   }
@@ -18420,7 +18448,7 @@ function repairCheck(id){
   if (state.work){
     r.code = 'work';
     r.short = '下班再修';
-    r.msg = Date.now() >= state.work.end ? '已下班，先领工资再修。' : '上班中，下班后再修。';
+    r.msg = workNowMin() >= workEndMin() ? '已下班，先领工资再修。' : '上班中，下班后再修。';
     return r;
   }
   if ((id === 'roof' || id === 'window') && (wetWeatherNow() || windyWeatherNow())){
@@ -18441,7 +18469,7 @@ function repairAllCheck(hs){
   const r = { ok:false, code:'', short:'', msg:'' };
   if (!hs || !hs.count){ r.code = 'none'; r.short = '完好'; r.msg = '小屋结构完好，不需要修缮'; return r; }
   if (state.phase !== 'play' || state.busy || state.asleep){ r.code = 'busy'; r.short = '稍后再修'; r.msg = '小禾正在忙，稍后再修。'; return r; }
-  if (state.work){ r.code = 'work'; r.short = '下班再修'; r.msg = Date.now() >= state.work.end ? '已下班，先领工资再修。' : '上班中，下班后再修。'; return r; }
+  if (state.work){ r.code = 'work'; r.short = '下班再修'; r.msg = workNowMin() >= workEndMin() ? '已下班，先领工资再修。' : '上班中，下班后再修。'; return r; }
   const badRoofWin = hs.parts.some(function(pt){ return pt.id === 'roof' || pt.id === 'window'; });
   if (badRoofWin && (wetWeatherNow() || windyWeatherNow())){
     r.code = 'weather'; r.short = '等天气好';
@@ -18571,7 +18599,7 @@ function homeCareCheck(){
   if (state.phase !== 'play' || state.busy || state.asleep){ r.code = 'busy'; r.short = '稍后'; r.msg = '小禾正在忙，稍后再保养。'; return r; }
   if (state.work){
     r.code = 'work'; r.short = '下班后';
-    r.msg = Date.now() >= state.work.end ? '已下班，先领工资再保养。' : '上班中，下班后再保养。';
+    r.msg = workNowMin() >= workEndMin() ? '已下班，先领工资再保养。' : '上班中，下班后再保养。';
     return r;
   }
   if (homeDamageSummary().count > 0){ r.code = 'damaged'; r.short = '先修缮'; r.msg = '小屋有损坏，先修缮再保养。'; return r; }
@@ -18642,7 +18670,7 @@ function openSick(){
   }
   const workingNow = !!state.work;
   const keepWBtn = document.getElementById('sickKeepWork');
-  const workEnded = workingNow && Date.now() >= state.work.end;
+  const workEnded = workingNow && workNowMin() >= workEndMin();
   if (keepWBtn){
     if (workingNow){
       keepWBtn.style.display = 'flex';
@@ -18696,7 +18724,7 @@ function isSickActionBlocked(){
 function leaveWorkForTreatment(){
   if (!state.work) return false;
   let msg = '';
-  if (Date.now() >= state.work.end && claimWork()){
+  if (workNowMin() >= workEndMin() && claimWork()){
     msg = '小禾已下班，刚领了工资，马上安心治病';
   } else {
     const w = state.work;
@@ -18717,7 +18745,7 @@ function medCareStart(){
   const info = illnessInfo(), care = state.illness.care || 'none';
   if (care !== 'none'){
     if (state.work){
-      if (Date.now() >= state.work.end && claimWork()){
+      if (workNowMin() >= workEndMin() && claimWork()){
         closeSick();
         say('先领了下班工资，回家睡觉静养康复', 3000);
         doSleep();
@@ -18817,7 +18845,7 @@ function applyHospitalCareResult(d){
 }
 function keepWorkingSick(){
   closeSick();
-  if (state.work && Date.now() >= state.work.end){
+  if (state.work && workNowMin() >= workEndMin()){
     if (claimWork()) say('已领薪下班 · 可安心治病', 2800);
     else say('先领薪下班再治病', 2400);
   } else if (state.work){
@@ -19098,7 +19126,7 @@ function pulseJoyCard(mask){
 }
 function upgradeVilla(){
   if (state.phase !== 'play' || state.busy || state.asleep) return false;
-  if (state.work){ say(Date.now() >= state.work.end ? '小禾已下班，先点下班领工资，再回来改造。' : '小禾还在上班，下班领工资后才能回家施工改造。', 3200); return false; }
+  if (state.work){ say(workNowMin() >= workEndMin() ? '小禾已下班，先点下班领工资，再回来改造。' : '小禾还在上班，下班领工资后才能回家施工改造。', 3200); return false; }
   if (!villaUnlocked()) return false;
   const nx = villaNext();
   if (!nx || !canAffordNow(nx.cost)){ if (nx) noMoneyTip(); return false; }
@@ -19158,7 +19186,7 @@ function holdVillaBanquet(i){
 }
 function upgradeHome(){
   if (state.phase !== 'play' || state.busy || state.asleep) return false;
-  if (state.work){ say(Date.now() >= state.work.end ? '小禾已下班，先点下班领工资，再回来扩建。' : '小禾还在上班，下班领工资后才能回家扩建。', 3200); return false; }
+  if (state.work){ say(workNowMin() >= workEndMin() ? '小禾已下班，先点下班领工资，再回来扩建。' : '小禾还在上班，下班领工资后才能回家扩建。', 3200); return false; }
   const nx = homeNext();
   if (!nx || !canUpgradeHome()){ if (nx && !canAffordNow(nx.cost)) noMoneyTip(); return false; }
   const ci = careerInfo();
@@ -19383,9 +19411,8 @@ document.getElementById('saveCodeConfirm').addEventListener('click', function(){
 
 // ---------- 工作中心 ----------
 const workMask = document.getElementById('workMask');
-function fmtWorkTime(ms){
-  const sec = Math.max(0,Math.ceil(ms/1000));
-  return Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0');
+function fmtWorkTime(mins){
+  return fmtGameMinutes(mins);
 }
 function renderWorkStatus(){
   const btn = document.querySelector('#actionButtons [data-act="work"]');
@@ -19394,12 +19421,12 @@ function renderWorkStatus(){
   const hint = btn.querySelector('i');
   const ls = lifeStatus();
   const working = !!state.work;
-  const ready = working && Date.now() >= state.work.end;
+  const ready = working && workNowMin() >= workEndMin();
   const openNow = hasOpenJobNow();
   const nextJob = (!working && ls.key === 'day' && !openNow) ? nextJobToday() : null;
   const noJobNow = !working && ls.key === 'day' && !openNow && !nextJob;
   let text = '去上班';
-  if (working) text = ready ? '下班领薪' : ('⏱ ' + fmtWorkTime(state.work.end - Date.now()));
+  if (working) text = ready ? '下班领薪' : ('⏱ ' + fmtWorkTime(workLeftMin()));
   else if (ls.key === 'weekend') text = weekendGigOpenNow() ? '周末兼职' : '休息日';
   else if (ls.key === 'sick') text = '带病上班';
   else if (ls.key === 'tired') text = '先休息';
@@ -19410,7 +19437,7 @@ function renderWorkStatus(){
   if (label && label.textContent !== text) label.textContent = text;
   if (hint){
     let hHtml = '';
-    if (working) hHtml = ready ? '点开领取' : '关游戏也计时';
+    if (working) hHtml = ready ? '点开领取' : '按游戏时钟推进';
     else if (ls.key === 'weekend') hHtml = weekendGigOpenNow() ? '自由选班次' : '兼职已收工';
     else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = ii.emoji + ' ' + ii.name + '<br>' + (ii.severe ? '医院当场治好' : (state.illness && state.illness.care !== 'none' ? '已治疗·需睡觉' : '效率 ' + Math.round(workSickMul() * 100) + '%')); }
     else if (ls.key === 'tired') hHtml = '疲劳 ' + fatigueNow();
@@ -19426,7 +19453,7 @@ function renderWorkStatus(){
   btn.classList.toggle('ready', ready);
   btn.classList.toggle('resting', !working && (ls.key === 'weekend' || ls.key === 'done' || ls.key === 'tired' || noJobNow));
   if (state.phase === 'play' && working){
-    document.title = (ready ? '🎁 已下班 · 领工资' : '⏱ ' + fmtWorkTime(state.work.end - Date.now()) + ' · 上班中') + ' · 角落小屋';
+    document.title = (ready ? '🎁 已下班 · 领工资' : '⏱ ' + fmtWorkTime(workLeftMin()) + ' · 上班中') + ' · 角落小屋';
   } else if (document.title !== '角落小屋 · 小禾生活记'){
     document.title = '角落小屋 · 小禾生活记';
   }
@@ -19489,8 +19516,8 @@ function renderWork(animateList){
   const now = document.getElementById('workNow');
   if (state.work){
     const j = JOB_DEFS.find(function(x){return x.id===state.work.id;});
-    const left = state.work.end - Date.now(), done = left <= 0;
-    const pct = Math.max(0,Math.min(100,(Date.now()-state.work.start)/(state.work.end-state.work.start)*100));
+    const left = workLeftMin(), done = left <= 0;
+    const pct = Math.max(0,Math.min(100,(workNowMin()-state.work.start)/(state.work.end-state.work.start)*100));
     const wLuck = (state.work.luck === 'great' || state.work.luck === 'rough') ? state.work.luck : (state.work.excellent ? 'great' : 'normal');
     const perfTags = [];
     if (wLuck === 'great') perfTags.push('✨ 特别顺利 · 优秀 ×1.5');
@@ -19591,7 +19618,7 @@ function renderWork(animateList){
       if (hungry) rowTips.push('太饿了');
       row.title = locked ? unlock.why : rowTips.join(' · ');
       row.innerHTML =
-        '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+j.minutes+' 分钟<span class="shiftTag">'+(j.sixHours ? '6小时 · ' : '')+(j.shift || '班次')+' '+jobShiftShort(j)+'</span></span></div></div>' +
+        '<div class="jobTop"><span class="ji">'+j.icon+'</span><div class="jt"><b>'+j.name+'</b><span class="jobMin">'+gameWorkDurMin(j)+' 分钟<span class="shiftTag">'+(j.sixHours ? '6小时 · ' : '')+(j.shift || '班次')+' '+jobShiftShort(j)+'</span></span></div></div>' +
         '<div class="jobDesc"><em>精力-'+cost+'·心情-'+moodCost+'·约'+estPay+'💰</em><em>疲劳-'+fatCost+(j.parttime ? '·饱食-'+j.hunger : '·阅历+'+estXp+'·职业+'+careerGain)+'</em>' +
         (!locked && sickNow ? '<em class="jobLock">🤒 带病上班 · 效率 '+sickPct+'%</em>' : '') +
         (locked ? (unlock.why.indexOf('需 Lv.') === 0 ? '' : '<em class="jobLock">🔒 '+unlock.why+'</em>') : (j.id === 'longNight' || j.nightShift ? '<em class="jobLock">🌙 睡醒恢复少 · 易生病</em>' : '')) + '</div>';
@@ -19640,7 +19667,7 @@ function renderWorkTick(){
   const j = JOB_DEFS.find(function(x){return x.id===state.work.id;});
   const title = document.getElementById('workNowTitle');
   if (!j || !title){ renderWork(); return; }
-  const left = state.work.end - Date.now(), done = left <= 0;
+  const left = workLeftMin(), done = left <= 0;
   const slot = document.getElementById('workClaimSlot');
   const hasClaim = !!(slot && slot.querySelector('#claimWorkBtn'));
   if (done !== hasClaim){ renderWork(); return; }
@@ -19650,7 +19677,7 @@ function renderWorkTick(){
   const sTxt = done ? ('工资 ' + state.work.fish + ' 💰 · 阅历 +' + state.work.xp) : ('还需 ' + fmtWorkTime(left));
   if (sub && sub.textContent !== sTxt) sub.textContent = sTxt;
   const bar = document.getElementById('workNowBar');
-  if (bar) bar.style.width = Math.max(0, Math.min(100, (Date.now() - state.work.start) / (state.work.end - state.work.start) * 100)) + '%';
+  if (bar) bar.style.width = Math.max(0, Math.min(100, (workNowMin() - state.work.start) / (state.work.end - state.work.start) * 100)) + '%';
 }
 document.getElementById('workClose').addEventListener('click',function(){workMask.classList.remove('show');updateUI();});
 document.getElementById('lifeRestBtn').addEventListener('click', function(){
@@ -19663,7 +19690,7 @@ let workReadyNotice = '';
 function notifyWorkReady(){
   if (!state.work){ workReadyNotice = ''; return; }
   const key = state.work.id + '|' + state.work.end;
-  if (Date.now() < state.work.end){ workReadyNotice = ''; return; }
+  if (workNowMin() < workEndMin()){ workReadyNotice = ''; return; }
   if (workReadyNotice === key) return;
   if (state.phase !== 'play' || state.asleep || state.busy || isBlocked()) return;
   workReadyNotice = key;
@@ -19705,10 +19732,10 @@ function raidShoutRate(){ return RAID_SHOUT_BASE + (itemEff('smartLock') ? 0.20 
 const VISIT_TUNING = {
   dailyLimit: 2,
   dueChance: 0.68,
-  first: [30000, 55000],
-  afterChoice: [90000, 150000],
-  afterSkip: [70000, 110000],
-  postpone: [35000, 65000]
+  first: [45, 80],
+  afterChoice: [90, 140],
+  afterSkip: [75, 120],
+  postpone: [35, 60]
 };
 const visitMask = document.getElementById('visitMask');
 const guardMask = document.getElementById('guardMask');
@@ -19724,8 +19751,8 @@ function neighborFavorLabel(f){
   return '新邻居';
 }
 function scheduleNextVisit(range){
-  const minMs = range[0] || 0, maxMs = range[1] || minMs;
-  state.nextVisitAt = Date.now() + Math.round(minMs + Math.random() * Math.max(0, maxMs - minMs));
+  const minM = range[0] || 0, maxM = range[1] || minM;
+  state.nextVisitAt = gameAbsMin() + Math.round(minM + Math.random() * Math.max(0, maxM - minM));
 }
 function visitCashCost(opt){
   if (!opt) return 0;
@@ -19799,8 +19826,8 @@ function skipVisit(){
 }
 function checkVisitorWatch(){
   if (state.phase !== 'play') return;
-  const now = Date.now();
-  if (!state.nextVisitAt || !isFinite(state.nextVisitAt) || state.nextVisitAt <= 0 || now - state.nextVisitAt > 120000){
+  const now = gameAbsMin();
+  if (!state.nextVisitAt || !isFinite(state.nextVisitAt) || state.nextVisitAt <= 0 || state.nextVisitAt > now + 1440 || now - state.nextVisitAt > 2880){
     scheduleNextVisit(VISIT_TUNING.first);
     save();
     return;
@@ -19810,7 +19837,7 @@ function checkVisitorWatch(){
   if (document.hidden || isBlocked() || Guard.open || disasterFxActive(performance.now()) || document.querySelector('.mask.show')) return;
   if (state.visitDay !== state.day){ state.visitDay = state.day; state.visitToday = 0; }
   if ((state.visitToday || 0) >= VISIT_TUNING.dailyLimit){
-    state.nextVisitAt = now + 60000;
+    state.nextVisitAt = now + 30;
     save();
     return;
   }
@@ -19839,7 +19866,7 @@ function closeGuardUI(silent){
 function guardTick(){
   if (!Guard.open || !guardMask || !guardMask.classList.contains('show')){ closeGuardUI(true); return; }
   const w = state.work, r = w && w.raid;
-  if (!w || !r || r.resolved || Date.now() >= w.end){
+  if (!w || !r || r.resolved || workNowMin() >= w.end){
     closeGuardUI(true);
     if (r && !r.resolved) resolveRaid('offline');
     return;
@@ -19854,7 +19881,7 @@ function guardTick(){
 function openGuardRaid(){
   const w = state.work, r = w && w.raid;
   if (!w || !r || r.resolved || Guard.open) return false;
-  if (Date.now() >= w.end){ resolveRaid('offline'); return false; }
+  if (workNowMin() >= w.end){ resolveRaid('offline'); return false; }
   if (state.phase !== 'play' || state.busy || state.asleep || document.hidden || isBlocked() || document.querySelector('.mask.show')) return false;
   const now = Date.now();
   Guard.open = true;
@@ -19967,7 +19994,7 @@ function checkRaidWatch(){
   if (!w || !w.raid) return;
   const r = w.raid;
   if (r.resolved) return;
-  const now = Date.now();
+  const now = workNowMin();
   if (now >= w.end){ resolveRaid('offline'); return; }
   if (now < r.at || Guard.open) return;
   if (state.busy || state.asleep || document.hidden) return;
@@ -20001,6 +20028,18 @@ setInterval(function(){
       }
     }
   } else { clockIdleCarry = 0; }
+  if (state.phase === 'play' && state.work && !state.asleep && !document.hidden && workNowMin() < workEndMin()){
+    const bW = workNowMin();
+    const tW = Math.min(workEndMin(), bW + 6);
+    if (advanceClockTo(tW) !== bW){
+      updateWeatherTag(); updateUI(); renderWorkStatus();
+      if (workMask.classList.contains('show')){
+        const card = document.getElementById('workScrollBody'), stTop = card ? card.scrollTop : 0;
+        renderWork();
+        if (card) card.scrollTop = stTop;
+      }
+    }
+  }
 },1000);
 
 // ---------- 商店 ----------
@@ -20569,7 +20608,7 @@ function triggerSceneTouch(t){
   if (state.phase !== 'play' || state.busy || isBlocked()) return false;
   const now = performance.now();
   if (state.asleep){ say('嘘…小禾睡得正香，等小禾醒来吧', 1800); return false; }
-  const onShift = !!(state.work && Date.now() < state.work.end);
+  const onShift = !!(state.work && workNowMin() < workEndMin());
   if (onShift && (t.id === 'ball' || t.id === 'catTree')){ say('小禾还在上班，等下班回来再玩吧～', 2200); return false; }
   if (Cozy.hotAt[t.id] && now - Cozy.hotAt[t.id] < 3600) return false;
   Cozy.hotAt[t.id] = now;
@@ -20718,7 +20757,7 @@ function drawSceneHover(now){
 // 待机小剧场：玩家一会儿没操作，小禾自己找点日常小事做
 function updateCozyIdle(now){
   if (state.phase !== 'play' || state.asleep || state.busy || isBlocked() || disasterFxActive(now)) return;
-  const onShift = !!(state.work && Date.now() < state.work.end);
+  const onShift = !!(state.work && workNowMin() < workEndMin());
   if (onShift) return;
   if (!Cozy.lastInteractAt) Cozy.lastInteractAt = now;
   if (!Cozy.idleNextAt) Cozy.idleNextAt = now + 24000;
@@ -20867,7 +20906,7 @@ function catPickRoam(c, now){
   return true;
 }
 function updateCat(now, dt){
-  const onShift = !!state.work && Date.now() < state.work.end;
+  const onShift = !!state.work && workNowMin() < workEndMin();
   const asNav = state.actSession && state.actSession.phase === 'walk' && !state.asleep;
   if (state.actSession && !asNav) { state.cat.moving = false; _catNav = null; _catStepDist = 0; return; }
   if (state.phase !== 'play' || state.asleep || (state.busy && !asNav) || onShift) { state.cat.moving = false; _catNav = null; _catStepDist = 0; return; }
@@ -21115,7 +21154,7 @@ function frame(now, skipSchedule){
   const list = buildFrameSceneList(st, now);
   updateCozyIdle(now);
   updateCat(now, dt);
-  const workOnShift = !!state.work && Date.now() < state.work.end;
+  const workOnShift = !!state.work && workNowMin() < workEndMin();
   const showCatHome = !workOnShift || state.asleep || state.busy;
   let catSort = Infinity, catDrawn = false;
   if (showCatHome){
@@ -21186,22 +21225,12 @@ updateUI();
 syncStageLock();
 resize();
 installCrispLineWidth();
-if (resumed && state.work && _lastLoadedSavedAt > 0){
-    const awayMs = Date.now() - _lastLoadedSavedAt;
-    if (awayMs >= 45000){
-      const nowW = Date.now(), w = state.work;
-      const minDone = Math.max(1, Math.round((Math.max(w.start, _lastLoadedSavedAt) - w.start + Math.max(0, Math.min(w.end, nowW) - _lastLoadedSavedAt)) / 60000));
-      const awayMin = Math.max(1, Math.round(awayMs / 60000));
-      setTimeout(function(){
-        if (!state.work) return;
-        if (Date.now() >= state.work.end){
-          say('离开 ' + awayMin + ' 分钟照常上班，已到点，点「下班领薪」领工资！', 4800);
-          uiRibbon('💼 离线上班已完成 · 去领工资');
-        } else {
-          say('关游戏也算工时：离开期间已上 ' + minDone + ' 分钟班，还剩 ' + fmtWorkTime(state.work.end - Date.now()), 4600);
-        }
-      }, 1100);
-    }
+if (resumed && state.work){
+    setTimeout(function(){
+      if (!state.work) return;
+      if (workNowMin() >= workEndMin()) say('小禾已下班，点「下班领薪」领工资！', 3600);
+      else say('小禾正在上班，按游戏内时间继续推进。', 3600);
+    }, 1100);
   }
   if (resumed) save();
 // 空闲时预生成音乐轨，点击「开始」或切回页面时不用再临时合成
