@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20261231u';
+  var BUILD = '20261231v';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -1676,17 +1676,6 @@
     box-shadow:inset 0 1px 0 rgba(240,232,255,.12), 0 2px 7px rgba(0,0,0,.18)!important;
   }
   .card .lifeRestBtn:hover{border-color:rgba(224,210,255,.52)!important; filter:brightness(1.08)}
-  .weekendPanel{
-    margin:2px 0 4px; padding:15px 14px 13px; border-radius:16px; text-align:center;
-    background:radial-gradient(100% 90% at 50% 0%, rgba(255,188,198,.16), transparent 65%), linear-gradient(160deg, rgba(102,64,76,.58), rgba(54,40,48,.66));
-    border:1px solid rgba(255,190,202,.24);
-    box-shadow:inset 0 1px 0 rgba(255,228,236,.12), 0 5px 14px rgba(0,0,0,.18);
-  }
-  .weekendPanel .wkPanelIco{font-size:30px; line-height:1.1; margin-bottom:4px}
-  .weekendPanel b{display:block; font-size:13px; color:#ffe6ea; margin-bottom:4px}
-  .weekendPanel p{margin:0; font-size:10.5px; line-height:1.55; color:#dbc2c4}
-  .weekendPanel .wkTips{display:flex; flex-wrap:wrap; justify-content:center; gap:5px; margin-top:8px}
-  .weekendPanel .wkTips span{font-size:9.5px; font-weight:700; color:#ffe1c4; padding:3px 8px; border-radius:99px; background:rgba(255,190,140,.12); border:1px solid rgba(255,200,152,.18)}
   #jobList .jobMin .shiftTag{display:block; margin-left:0; margin-top:1px; font-size:8.4px; line-height:1.2; color:#d7c3ae; font-weight:700; white-space:nowrap}
   @media (max-width:350px){ #jobList .jobMin .shiftTag{white-space:normal} }
   .earlyLeave{
@@ -1699,7 +1688,6 @@
   @media (max-width:560px){
     #sickChip{top:35px !important; padding:3px 8px; font-size:10px}
     .lifePanel{padding:7px 10px; margin-bottom:7px}
-    .weekendPanel{padding:13px 12px 12px}
   }
 
 /* ============================================================
@@ -2591,12 +2579,6 @@ input, textarea{
             <div class="careerSub" id="careerSub">上班攒经验，升职加薪</div>
           </div>
           <div id="workNow" style="display:none"></div>
-          <div class="weekendPanel" id="weekendPanel" style="display:none">
-            <div class="wkPanelIco" id="weekendIco">🌷</div>
-            <b id="weekendTitle">周六 · 休息日</b>
-            <p id="weekendTip"></p>
-            <div class="wkTips" id="weekendTips"></div>
-          </div>
           <div id="jobList"></div>
         </div>
         <div class="workFoot" style="text-align:center"><button id="workClose" type="button">关闭</button></div>
@@ -10340,7 +10322,7 @@ function renderBankPop(){
     if (lastLineEl.textContent !== lTxt) lastLineEl.textContent = lTxt;
   }
   const fixTxtEl = document.getElementById('bkFixedTxt');
-  let fixTxt = '定期：暂无 · 存入即锁定当日利率';
+  let fixTxt = '定期：暂无';
   if (hasFixed){
     const fi = bankFixedInfo();
     fixTxt = '定期 ' + bankFixedNow() + ' 💰（' + bankRatePct(bankFixedRateNow()) + '）· 剩 ' + fi.daysLeft + ' 天 · 利息 +' + fi.interest + ' 💰';
@@ -17161,7 +17143,7 @@ function triggerDisasterEvent(){
   const ev = DISASTER_EVENTS[idx];
   state.disasterOpen = idx;
   evtEmoji.textContent = ev.emoji;
-  evtTitle.textContent = '🚨 ' + ev.kind + '灾害 · ' + ev.title;
+  evtTitle.textContent = '🚨 ' + ev.title;
   evtDesc.textContent = ev.desc;
   evtA.innerHTML = '<b>' + ev.a.label + '</b><i>' + ev.a.tip + homeDamageTip(ev.a.dmg) + '</i>';
   evtB.innerHTML = '<b>' + ev.b.label + '</b><i>' + ev.b.tip + homeDamageTip(ev.b.dmg) + '</i>';
@@ -18121,8 +18103,7 @@ function renderVillaSection(){
   if (nx){
     jSetTxt(nameEl, '下一项「' + nx.name + '」');
     jSetTxt(effEl, nx.effect);
-    jSetHtml(reqEl, '<span class="pip ok">费用 ' + nx.cost + ' 💰</span>' +
-      '<span class="pip">进度 ' + lv + ' / ' + VILLA_STAGES.length + '</span>');
+    jSetHtml(reqEl, '<span class="pip ok">费用 ' + nx.cost + ' 💰</span>');
     jSetTxt(sumEl, lv ? ('已生效：' + villaSummaryText(lv)) : '');
     if (state.actSession && state.actSession.kind === 'villaUp'){
       jSetBtn(btn, true, '豪华改造施工中…');
@@ -18491,7 +18472,7 @@ function renderWorkStatus(){
   if (hint){
     let hHtml = '';
     if (working) hHtml = ready ? '点开领取' : '关游戏也计时';
-    else if (ls.key === 'weekend') hHtml = weekendGigOpenNow() ? '可接兼职<br>也可休息' : '周末休息';
+    else if (ls.key === 'weekend') hHtml = weekendGigOpenNow() ? '自由选班次' : '兼职已收工';
     else if (ls.key === 'sick'){ const ii = illnessInfo(); hHtml = ii.emoji + ' ' + ii.name + '<br>' + (ii.severe ? '点这去医院治疗' : (state.illness && state.illness.care !== 'none' ? '已治疗·需睡觉' : '效率 ' + Math.round(workSickMul() * 100) + '%')); }
     else if (ls.key === 'tired') hHtml = '疲劳 ' + fatigueNow();
     else if (ls.key === 'done') hHtml = '明天再来';
@@ -18585,7 +18566,6 @@ function renderWork(animateList){
       now.innerHTML = '<b id="workNowTitle">' + j.icon + ' ' + j.name + (done ? ' · 已下班' : ' · 上班中') + '</b><br>' +
         '<span id="workNowSub">' + (done ? ('工资 ' + state.work.fish + ' 💰 · 阅历 +' + state.work.xp) : ('还需 ' + fmtWorkTime(left))) + '</span>' +
         '<div class="workPerf" id="workNowPerf">' + perfTags.join(' · ') + '</div>' +
-        '<div style="font-size:11px;opacity:.75;margin:5px 0 3px">上班按现实时间走，划掉关游戏也照常计时</div>' +
         '<div class="workBar"><i id="workNowBar" style="width:'+pct+'%"></i></div>' +
         '<div id="workClaimSlot">' + (done
           ? '<div style="margin-top:8px"><button class="claimBtn" id="claimWorkBtn">领取工资</button></div>'
@@ -18621,19 +18601,6 @@ function renderWork(animateList){
     }
   } else if (now.style.display !== 'none') { now.style.display='none'; now.innerHTML=''; now.dataset.wkey=''; }
 
-  const wk = document.getElementById('weekendPanel');
-  if (weekend){
-    wk.style.display = 'block';
-    document.getElementById('weekendIco').textContent = weekdayIndex() === 5 ? '🌷' : '☕';
-    document.getElementById('weekendTitle').textContent = weekdayName() + ' · 休息日';
-    document.getElementById('weekendTip').textContent = state.work
-      ? '先领上一班工资。'
-      : (fat <= FATIGUE_MIN_OK ? '累了先补觉。' : '今天休息，可接下方兼职。');
-    const wsk = ensureWeekStats();
-    document.getElementById('weekendTips').innerHTML = wsk.workDays >= 5
-      ? '<span>全勤已达 5/5 · 奖 +' + WEEK_FULL_BONUS + ' 💰</span>'
-      : '<span>全勤 5/5 奖 +' + WEEK_FULL_BONUS + ' 💰</span>';
-  } else { wk.style.display = 'none'; }
 
   const list = document.getElementById('jobList');
   const timeSig = JOB_DEFS.map(function(j){ return jobTimeStatus(j).state; }).join(',');
@@ -19145,8 +19112,11 @@ function renderShopTabs(){
   const sNote = shopMask.querySelector('.shopNote');
   if (sNote){
     const isWearTab = SHOP_CATS.some(function(c){ return c.label === '穿戴' && c.key === shopFilter; });
-    const noteTxt = isWearTab ? '买了自动戴上；帽子眼罩、围巾吊坠同部位不叠戴' : '家具家电购买后摆进小屋，效果可叠加';
-    if (sNote.textContent !== noteTxt) sNote.textContent = noteTxt;
+    if (sNote.style.display !== (isWearTab ? '' : 'none')) sNote.style.display = isWearTab ? '' : 'none';
+    if (isWearTab){
+      const noteTxt = '自动穿戴 · 同类不叠戴';
+      if (sNote.textContent !== noteTxt) sNote.textContent = noteTxt;
+    }
   }
 }
 
@@ -19261,19 +19231,18 @@ function updateIfScrollTip(){
     tip.style.display = 'block';
     if (list.scrollHeight - list.clientHeight - list.scrollTop <= 8){
       if (!tip.classList.contains('done')) tip.classList.add('done');
-      const dt = '✓ 已滑到底 · 共 ' + total + ' 件';
+      const dt = '✓ 共 ' + total + ' 件';
       if (tip.textContent !== dt) tip.textContent = dt;
     } else {
       if (tip.classList.contains('done')) tip.classList.remove('done');
       const rowAvg = list.scrollHeight / Math.max(1, total);
       const remCnt = Math.min(total, Math.max(1, Math.round((over - list.scrollTop) / rowAvg)));
-      const dt = '↕ 上下滑动 · 下面还有 ' + remCnt + ' 件';
+      const dt = '↓ 还有 ' + remCnt + ' 件';
       if (tip.textContent !== dt) tip.textContent = dt;
     }
   } else {
     tip.style.display = 'none';
   }
-  if (hintEl && hintEl.textContent !== '修回八成 · 满5次换新') hintEl.textContent = '修回八成 · 满5次换新';
 }
 function renderItemFixSec(){
   const sec = document.getElementById('itemFixSec'), list = document.getElementById('itemFixList');
@@ -19344,7 +19313,7 @@ function renderItemFixSec(){
           bf = row.querySelector('.ifFix'), bn = row.querySelector('.ifNew');
     if (!bEl || !iEl || !bf || !bn || !barU) continue;
     const fcnt = itemFixCountOf(it.id), maxed = fcnt >= ITEM_MAX_FIX;
-    const nTxt = it.name, dTxt = maxed ? ('已修满 5 次 · 需换新') : (dur <= 0 ? ('已损坏 · 修' + fcnt + '/5 · 需修') : ('耐久 ' + dur + '% · 修' + fcnt + '/5'));
+    const nTxt = it.name, dTxt = maxed ? ('已修满 5 次') : (dur <= 0 ? ('已损坏 · 已修' + fcnt + '/5') : ('耐久 ' + dur + '% · 已修' + fcnt + '/5'));
     if (bEl.textContent !== nTxt) bEl.textContent = nTxt;
     if (iEl.textContent !== dTxt) iEl.textContent = dTxt;
     const isBad = dur <= 0 || maxed;
