@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270102d';
+  var BUILD = '20270102e';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -12238,7 +12238,7 @@ function startWork(id){
   const endM = Math.min(22 * 60 + 50, startM + durGame);
   const realDurMin = Math.max(15, endM - startM);
   // 上班期间可能有人撬门：按游戏内时钟到达对应时刻触发
-  const willRaid = state.totalJobs === 0 || Math.random() < 0.70 || (state.raidDry || 0) >= 1;
+  const willRaid = state.totalJobs === 0 || Math.random() < 0.25 || (state.raidDry || 0) >= 3;
   let raid = null;
   if (willRaid){
     raid = { at: startM + Math.round(realDurMin * (0.28 + Math.random() * 0.34)), resolved:false, outcome:'' };
@@ -12788,10 +12788,10 @@ function checkLowDurRisk(){
   if (!bestK) return;
   ld.rollCd = Number(ld.rollCd) || 0;
   if (ld.rollCd > 0) return;
-  ld.rollCd = 30;
-  let p = 0.30 + (minVal <= 8 ? 0.20 : 0) + Math.min(0.30, (maxDur - 120) / 300);
+  ld.rollCd = 180;
+  let p = 0.18 + (minVal <= 8 ? 0.10 : 0) + Math.min(0.17, (maxDur - 120) / 500);
   if (itemEff('vitaminC')) p *= 0.8;
-  if (Math.random() < Math.min(0.80, p)){
+  if (Math.random() < Math.min(0.45, p)){
     const illK = LOW_STAT_TO_ILL[bestK] || 'cold';
     const names = { satiety:'饱食', clean:'清洁', mood:'心情', energy:'精力', fatigue:'疲劳' };
     triggerIllnessKind(illK, names[bestK] + '长时间低于 20，');
@@ -17926,8 +17926,6 @@ function runSleepDayBreak(seq, sleepClock){
         if (recovered || !state.illness) return;
         maybePopSickForIllness();
       }, 950);
-    } else {
-      rollSyncedHazardSudden();
     }
 }
 // ---------- 每日事件 ----------
@@ -18290,13 +18288,13 @@ let suddenTimer = 0;
 let rewardTimer = 0;
 let disasterTimer = 0;
 function syncDisasterChance(){
-  let p = 0.14;
+  let p = 0.06;
   const wNow = currentWeather();
-  if (wNow === 'typhoon') p += 0.10;
-  else if (wNow === 'storm') p += 0.07;
-  else if (wNow === 'snow' || wNow === 'windy') p += 0.05;
-  else if (wNow === 'rain' || wNow === 'heatwave') p += 0.03;
-  return Math.min(0.28, p);
+  if (wNow === 'typhoon') p += 0.06;
+  else if (wNow === 'storm') p += 0.04;
+  else if (wNow === 'snow' || wNow === 'windy') p += 0.03;
+  else if (wNow === 'rain' || wNow === 'heatwave') p += 0.02;
+  return Math.min(0.12, p);
 }
 function maybeDisasterEvent(forceGo){
   if (state.phase !== 'play' || document.hidden || state.asleep || state.busy || state.work) return false;
@@ -18339,8 +18337,8 @@ function maybeRewardEvent(){
   if (state.lastRewardDay === state.day) return false;
   if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
   const gap = state.lastRewardDay > 0 ? state.day - state.lastRewardDay : state.day;
-  const pity = state.lastRewardDay > 0 ? gap >= 4 : state.day >= 3;
-  if (!pity && Math.random() >= 0.08) return false;
+  const pity = state.lastRewardDay > 0 ? gap >= 5 : state.day >= 4;
+  if (!pity && Math.random() >= 0.04) return false;
   const seq = runSeq, day0 = state.day;
   let tries = 0;
   const attempt = function(){
@@ -18355,7 +18353,7 @@ function maybeRewardEvent(){
   rewardTimer = setTimeout(attempt, 560);
   return true;
 }
-const EVENT_POP_COOLDOWN_MS = 45000;
+const EVENT_POP_COOLDOWN_MS = 120000;
 function rollSyncedHazardSudden(){
   if (Date.now() - lastEventPopAt < EVENT_POP_COOLDOWN_MS) return false;
   const p = syncDisasterChance();
@@ -18370,14 +18368,14 @@ function rollSyncedHazardSudden(){
 }
 function scheduleAmbientEventRoll(delayMs){
   if (ambientEventTimer){ clearTimeout(ambientEventTimer); ambientEventTimer = 0; }
-  const wait = typeof delayMs === 'number' ? delayMs : (35000 + Math.random() * 60000);
+  const wait = typeof delayMs === 'number' ? delayMs : (120000 + Math.random() * 120000);
   ambientEventTimer = setTimeout(rollAmbientEvents, wait);
 }
 function rollAmbientEvents(){
   ambientEventTimer = 0;
   scheduleAmbientEventRoll();
   if (state.phase !== 'play' || document.hidden || state.asleep || state.busy) return;
-  if (Date.now() - lastEventPopAt < 22000) return;
+  if (Date.now() - lastEventPopAt < EVENT_POP_COOLDOWN_MS) return;
   if (disasterTimer || suddenTimer || rewardTimer || isBlocked()) return;
   if (rollSyncedHazardSudden()) return;
   maybeRewardEvent();
