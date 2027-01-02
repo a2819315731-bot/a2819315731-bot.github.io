@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270102c';
+  var BUILD = '20270102d';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -19741,11 +19741,10 @@ function raidShoutRate(){ return RAID_SHOUT_BASE + (itemEff('smartLock') ? 0.20 
 // 串门节奏：每天最多 2 次，间隔拉长，到点也有概率改天再来
 const VISIT_TUNING = {
   dailyLimit: 2,
-  dueChance: 0.68,
-  first: [45, 80],
-  afterChoice: [90, 140],
-  afterSkip: [75, 120],
-  postpone: [35, 60]
+  first: [240, 420],
+  afterChoice: [420, 720],
+  afterSkip: [300, 540],
+  postpone: [120, 210]
 };
 const visitMask = document.getElementById('visitMask');
 const guardMask = document.getElementById('guardMask');
@@ -19847,11 +19846,11 @@ function checkVisitorWatch(){
   if (document.hidden || isBlocked() || Guard.open || disasterFxActive(performance.now()) || document.querySelector('.mask.show')) return;
   if (state.visitDay !== state.day){ state.visitDay = state.day; state.visitToday = 0; }
   if ((state.visitToday || 0) >= VISIT_TUNING.dailyLimit){
-    state.nextVisitAt = now + 30;
+    state.nextVisitAt = now + 180;
     save();
     return;
   }
-  if (Math.random() >= VISIT_TUNING.dueChance){
+  if (Math.random() >= syncDisasterChance()){
     scheduleNextVisit(VISIT_TUNING.postpone);
     save();
     return;
@@ -19859,7 +19858,7 @@ function checkVisitorWatch(){
   let pool = VISITORS.map(function(_, i){ return i; }).filter(function(i){ return i !== state.lastVisitor; });
   if (!pool.length) pool = [0];
   const idx = pool[Math.floor(Math.random() * pool.length)];
-  openVisitor(idx);
+  if (!openVisitor(idx)) scheduleNextVisit(VISIT_TUNING.postpone);
 }
 function raidStealLoss(factor){
   const cur = Math.max(0, Math.floor(state.fish || 0));
