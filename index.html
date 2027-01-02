@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270102a';
+  var BUILD = '20270102b';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -17927,7 +17927,7 @@ function runSleepDayBreak(seq, sleepClock){
         maybePopSickForIllness();
       }, 950);
     } else {
-      rollSyncedHazardSudden(0.80);
+      rollSyncedHazardSudden();
     }
 }
 // ---------- 每日事件 ----------
@@ -18289,16 +18289,19 @@ if (evtBroke) evtBroke.addEventListener('click', function(){ chooseBrokeEvent();
 let suddenTimer = 0;
 let rewardTimer = 0;
 let disasterTimer = 0;
-function maybeDisasterEvent(forceGo){
-  if (state.phase !== 'play' || document.hidden || state.asleep || state.busy || state.work) return false;
-  if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
+function syncDisasterChance(){
   let p = 0.14;
   const wNow = currentWeather();
   if (wNow === 'typhoon') p += 0.10;
   else if (wNow === 'storm') p += 0.07;
   else if (wNow === 'snow' || wNow === 'windy') p += 0.05;
   else if (wNow === 'rain' || wNow === 'heatwave') p += 0.03;
-  if (!forceGo && Math.random() >= Math.min(0.28, p)) return false;
+  return Math.min(0.28, p);
+}
+function maybeDisasterEvent(forceGo){
+  if (state.phase !== 'play' || document.hidden || state.asleep || state.busy || state.work) return false;
+  if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
+  if (!forceGo && Math.random() >= syncDisasterChance()) return false;
   const seq = runSeq;
   let tries = 0;
   const attempt = function(){
@@ -18316,16 +18319,7 @@ function maybeDisasterEvent(forceGo){
 function maybeSuddenEvent(boostMinP, forceGo){
   if (state.phase !== 'play' || document.hidden || state.asleep || state.busy || state.work) return false;
   if (disasterTimer || suddenTimer || rewardTimer || state.eventOpen !== null || state.rewardOpen !== null || state.disasterOpen !== null || isBlocked()) return false;
-  let p = 0.72;
-  const w = currentWeather();
-  if (w === 'rain') p += 0.07;
-  else if (w === 'storm' || w === 'typhoon') p += 0.11;
-  else if (w === 'drizzle' || w === 'fog') p += 0.05;
-  else if (w === 'snow' || w === 'windy' || w === 'heatwave') p += 0.06;
-  if (state.illness) p += 0.07;
-  if (typeof boostMinP === 'number' && p < boostMinP) p = boostMinP;
-  const pCap = typeof boostMinP === 'number' ? 0.97 : 0.95;
-  if (!forceGo && Math.random() >= Math.min(pCap, p)) return false;
+  if (!forceGo && Math.random() >= syncDisasterChance()) return false;
   const seq = runSeq;
   let tries = 0;
   const attempt = function(){
@@ -18361,14 +18355,16 @@ function maybeRewardEvent(){
   rewardTimer = setTimeout(attempt, 560);
   return true;
 }
-const EVENT_SYNC_CHANCE = 0.60;
-function rollSyncedHazardSudden(boostTotalP){
-  let totalP = typeof boostTotalP === 'number' ? boostTotalP : EVENT_SYNC_CHANCE;
-  if (Math.random() >= Math.min(0.97, totalP)) return false;
-  if (Math.random() < 0.5){
+function rollSyncedHazardSudden(){
+  const p = syncDisasterChance();
+  const r = Math.random();
+  if (r < p){
     return maybeDisasterEvent(true) || maybeSuddenEvent(0, true);
   }
-  return maybeSuddenEvent(0, true) || maybeDisasterEvent(true);
+  if (r < p * 2){
+    return maybeSuddenEvent(0, true) || maybeDisasterEvent(true);
+  }
+  return false;
 }
 function scheduleAmbientEventRoll(delayMs){
   if (ambientEventTimer){ clearTimeout(ambientEventTimer); ambientEventTimer = 0; }
