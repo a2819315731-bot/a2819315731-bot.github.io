@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <script>
 (function(){
-  var BUILD = '20270102b';
+  var BUILD = '20270102c';
   window.__GAME_BUILD = BUILD;
   var lastCheck = 0;
   function doCheck(){
@@ -18355,7 +18355,9 @@ function maybeRewardEvent(){
   rewardTimer = setTimeout(attempt, 560);
   return true;
 }
+const EVENT_POP_COOLDOWN_MS = 45000;
 function rollSyncedHazardSudden(){
+  if (Date.now() - lastEventPopAt < EVENT_POP_COOLDOWN_MS) return false;
   const p = syncDisasterChance();
   const r = Math.random();
   if (r < p){
